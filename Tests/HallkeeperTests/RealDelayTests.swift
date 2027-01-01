@@ -79,6 +79,8 @@ import XCTest
             }
             await settle(0.25)
         }
+        // A slow moment climbs from look to look. A single jump would be a misread.
+        for (index, age) in ages.enumerated() where age > 1000 && (index == 0 || ages[index - 1] <= 1000) { print("\(name), a slow moment: \(ages[max(0, index - 4)..<min(ages.count, index + 8)].map { $0 }) ms") }
         print("\(name): oldest \(ages.max() ?? -1) ms, usually \(ages.sorted().dropFirst(ages.count / 2).first ?? -1) ms, looked \(ages.count) times, couldn't read \(unread)")
         XCTAssertGreaterThan(ages.count, unread * 9, "\(name) can be read"); XCTAssertGreaterThanOrEqual(most, min(cards, 2), name)
         XCTAssertLessThan(ages.max() ?? .max, 2000, name)
@@ -104,12 +106,12 @@ import XCTest
                 let top = y
                 while y < height, isPink(color(x, y)) { y += 1 }
                 let one = Double(y - top)
-                // The next green after about 28 more.
-                var green = y + Int(one * 24)
-                while green < height, green < y + Int(one * 34) + 40, !isGreen(color(x, green)) { green += 1 }
+                // The next green after about 36 more.
+                var green = y + Int(one * 31)
+                while green < height, green < y + Int(one * 43) + 40, !isGreen(color(x, green)) { green += 1 }
                 guard one >= 6, green < height, isGreen(color(x, green)) else { continue }
-                let stripe = Double(green - y) / 28
-                let bits = (0..<28).map { index -> Int in let c = color(x, y + Int((Double(index) + 0.5) * stripe)); return c.0 + c.1 + c.2 > 384 ? 1 : 0 }
+                let stripe = Double(green - y) / 36
+                let bits = (0..<36).map { index -> Int in let c = color(x, y + Int((Double(index) + 0.5) * stripe)); return c.0 + c.1 + c.2 > 384 ? 1 : 0 }
                 let gray = bits[..<20].reduce(0) { $0 << 1 | $1 }, check = bits[20...].reduce(0) { $0 << 1 | $1 }
                 y = green
                 guard MovingPicture.check(gray) == check else { continue }

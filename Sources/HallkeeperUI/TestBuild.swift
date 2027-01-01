@@ -223,9 +223,9 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
 /// the glass of a phone how old the picture there really is. The rest slides by, which is hard work for a slow phone.
 @MainActor final class MovingPicture {
     static let shared = MovingPicture()
-    /// A pink stripe, 20 for the time, 8 to check them, and a green one.
-    nonisolated static let stripes = 30
-    nonisolated static func check(_ gray: Int) -> Int { (gray &* 40_503) >> 9 & 255 }
+    /// A pink stripe, 20 for the time, 16 to check them, and a green one.
+    nonisolated static let stripes = 38
+    nonisolated static func check(_ gray: Int) -> Int { (gray &* 0x9E37_79B1) >> 16 & 0xFFFF }
     private static let width = 1206, height = 2622
     private var surfaces: [IOSurface] = [], next = 0, made = -1
     private let scene: [UInt32]
@@ -256,7 +256,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         let left = Self.width * 2 / 5, shift = (time * 2) % Self.height
         for y in 0..<Self.height {
             let stripe = y * Self.stripes / Self.height
-            let isOn = stripe <= 20 ? gray >> (20 - stripe) & 1 : check >> (28 - stripe) & 1
+            let isOn = stripe <= 20 ? gray >> (20 - stripe) & 1 : check >> (36 - stripe) & 1
             var color: UInt32 = stripe == 0 ? 0xFFFF_00FF : stripe == Self.stripes - 1 ? 0xFF00_FF00 : isOn == 1 ? 0xFFFF_FFFF : 0xFF00_0000
             let row = surface.baseAddress + y * surface.bytesPerRow
             memset_pattern4(row, &color, left * 4)

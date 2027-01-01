@@ -168,8 +168,14 @@ import XCTest
         await eventually("turned", seconds: 10) { (await web.run("picture.turns % 2")) as? Int == 1 && (page.all("size").last.map { $0[0] > $0[1] } ?? false) }
         await settle(1.5)
         await web.picture("real-page-turned")
+        // The page refuses a tap on an old picture. A person would see that, and wait.
+        if await web.run("isBehind()") as? Bool == true {
+            print("The picture was behind after turning.")
+            await eventually("fresh", seconds: 10) { (await web.run("isBehind()")) as? Bool == false }
+        }
         await web.finger("down", 0.3, 0.6); await settle(0.05); await web.finger("up", 0.3, 0.6)
         await eventually("a turned tap", seconds: 10) { page.all("end").count >= 1 }
+        if page.all("start").isEmpty { print("Lost. Behind: \(await web.run("isBehind()") ?? ""), words: \(await web.words())"); await web.picture("real-page-lost-tap") }
         XCTAssertEqual(page.all("start").first?[0] ?? 0, 0.3, accuracy: 0.03)
         await web.press("Rotate")
         await eventually("upright", seconds: 10) { (await web.run("picture.turns")) as? Int == 0 }
@@ -202,13 +208,16 @@ import XCTest
             }
             picture("real-safari-list")
             /// Finds words on the glass, the way a person would.
-            func find(_ words: String) -> CGPoint? { read().first { $0.0.contains(words) }?.1 }
-            func read() -> [(String, CGPoint)] {
-                guard let image = Picture(screen)?.image() else { return [] }
-                let request = VNRecognizeTextRequest()
-                request.recognitionLanguages = ["en-US"]
-                do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { print("Reading the glass failed: \(error)") }
-                return (request.results ?? []).map { ($0.topCandidates(1).first?.string ?? "", CGPoint(x: $0.boundingBox.midX, y: 1 - $0.boundingBox.midY)) }
+            func find(_ words: String) async -> CGPoint? { await read().first { $0.0.contains(words) }?.1 }
+            /// Away from the main thread, where the page's server works. Otherwise the page would call the Mac lost.
+            func read() async -> [(String, CGPoint)] {
+                await Task.detached { [picture = Picture(screen)] in
+                    guard let image = picture?.image() else { return [] }
+                    let request = VNRecognizeTextRequest()
+                    request.recognitionLanguages = ["en-US"]
+                    do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { print("Reading the glass failed: \(error)") }
+                    return (request.results ?? []).map { ($0.topCandidates(1).first?.string ?? "", CGPoint(x: $0.boundingBox.midX, y: 1 - $0.boundingBox.midY)) }
+                }.value
             }
             func touch(_ points: [CGPoint]) async {
                 hall.send(.touch(.down, x: points[0].x, y: points[0].y), to: id, through: screen)
@@ -217,8 +226,8 @@ import XCTest
                 hall.send(.touch(.up, x: points.last!.x, y: points.last!.y), to: id, through: screen)
             }
             func tap(_ words: String) async {
-                for _ in 1...20 { if find(words) != nil { break }; await settle(0.5) }
-                guard let place = find(words) else { return XCTFail("No “\(words)” on the glass. There is: \(read().map(\.0))") }
+                for _ in 1...20 { if await find(words) != nil { break }; await settle(0.5) }
+                guard let place = await find(words) else { return XCTFail("No “\(words)” on the glass. There is: \(await read().map(\.0))") }
                 await touch([place]); await settle(1.5)
             }
             func inputs(_ name: String) -> [SimulatorInput] { scene.host.screens[scene.id(name), default: []].flatMap(\.inputs) }
@@ -227,14 +236,14 @@ import XCTest
             await tap("41 min left")
             await tap("Take Control"); picture("real-safari-question")
             await settle(0.5)
-            guard let cancel = find("Cancel") else { return XCTFail("No question") }
+            guard let cancel = await find("Cancel") else { return XCTFail("No question") }
             await touch([CGPoint(x: 1 - cancel.x, y: cancel.y)])
             await eventually("taken over", seconds: 10) { scene.status("D") == .yours || scene.status("E") == .yours }
             let name = scene.status("D") == .yours ? "D" : "E"
             await settle(1.5)
             picture("real-safari-yours")
             // A swipe on the live screen arrives as one swipe, and Safari neither scrolls nor goes back.
-            let middle = find("Input received") ?? CGPoint(x: 0.5, y: 0.4)
+            let middle = await find("Input received") ?? CGPoint(x: 0.5, y: 0.4)
             await touch((0...15).map { CGPoint(x: middle.x, y: middle.y + Double($0) * 0.01) })
             await eventually("a swipe", seconds: 10) { if case .touch(.up, _, _) = inputs(name).last { true } else { false } }
             let all = inputs(name)
@@ -245,14 +254,14 @@ import XCTest
             await tap("Keyboard")
             await settle(1)
             picture("real-safari-typing")
-            XCTAssertNotNil(find("Type on the simulator"), "the field stays above the keyboard")
-            XCTAssertNotNil(find("Yours"), "the whole screen stays in sight")
+            do { let place = await find("Type on the simulator"); XCTAssertNotNil(place, "the field stays above the keyboard") }
+            do { let place = await find("Yours"); XCTAssertNotNil(place, "the whole screen stays in sight") }
             for usage in [UInt32(0x0B), 0x0C, 0x2A] { hall.send(.key(usage, down: true), to: id, through: screen); await settle(0.05); hall.send(.key(usage, down: false), to: id, through: screen); await settle(0.1) }
             await eventually("typing", seconds: 10) { inputs(name).suffix(2) == [.key(0x2A, down: true), .key(0x2A, down: false)] }
             XCTAssertTrue(inputs(name).contains(.key(0x0B, down: true)) && inputs(name).contains(.key(0x0C, down: true)), "\(inputs(name).suffix(8))")
             func sees(_ words: String, seconds: Double = 10) async {
                 let began = Date()
-                while find(words) == nil { guard Date().timeIntervalSince(began) < seconds else { return XCTFail("No “\(words)” on the glass. There is: \(read().map(\.0))") }; await settle(0.2) }
+                while await find(words) == nil { guard Date().timeIntervalSince(began) < seconds else { return XCTFail("No “\(words)” on the glass. There is: \(await read().map(\.0))") }; await settle(0.2) }
                 print("“\(words)” on the glass after \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
             }
             await tap("Close")
@@ -281,7 +290,7 @@ import XCTest
             scene.phones.remove(scene.phones.devices[0].id)
             await settle(2)
             picture("real-safari-removed")
-            XCTAssertNotNil(find("Pair this device"))
+            do { let place = await find("Pair this device"); XCTAssertNotNil(place) }
         } catch { XCTFail("\(error)") }
     }
 
