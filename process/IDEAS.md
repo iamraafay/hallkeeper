@@ -1,0 +1,51 @@
+# Ideas
+
+The tracker: every idea, request, story and decision, and where each one stands. Anyone can read it. During a story, only the coordinator edits it.
+
+Never put hidden tests here, or hints about them, because the Builder may read this file.
+
+**Statuses:** `idea` → `drafting` → `needs approval` → `locked` → `building` → `testing` → `merged` → `released`, or `parked` or `dropped`, with a reason.
+
+A factory rule or process change uses `Trial` for the next 1 to 2 stories, then `Adopted` if its measure improved, or `dropped` with a note saying why. A hygiene rule the owner requires is recorded as `Adopted`, with the reason `owner requirement`. When you commit the tracker, follow the Git rules in [AGENTS.md](../AGENTS.md).
+
+## Waiting for the owner
+
+Approvals and decisions only the owner can make. Remove a line once it's settled, and record the decision below.
+
+| Since | What's needed | Story or idea |
+|---|---|---|
+| 2026-12-31 | A yes to the first trial on the Mac | [001](stories/001-version-1.md) |
+| 2026-12-31 | A yes to testing the Mac's crash pop-up setting | [001](stories/001-version-1.md) |
+
+## Stories
+
+In build order.
+
+| Story | Status | File | QA results | Pull request | Notes |
+|---|---|---|---|---|---|
+| 001 Version 1 | locked | [001](stories/001-version-1.md) | | | Build order is in the story |
+
+## Ideas
+
+One line each, before there's a story. Move a line to Stories when its story is started.
+
+| Idea | Status | Why | Added |
+|---|---|---|---|
+| Factory view: stories moving from Builder to CI to QA to approval | idea | See the whole factory working in one place | 2026-12-31 |
+
+## Process trials
+
+At most 1 to 2 process changes per story. A Trial lasts 1 to 2 stories.
+
+| Rule | Problem | Measure | Trial stories | Status |
+|---|---|---|---|---|
+
+## Decisions
+
+Newest first. Include ideas that were turned down, and why. Include process rules that were dropped, and why.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-31 | Hallkeeper is the name | Raafay's choice. Two tiny unrelated GitHub projects use it |
+| 2026-12-31 | Build our own app, inspired by SimDeck and xq | It can grow into a wider Mac companion |
+| 2026-12-31 | Hallkeeper never needs Claude to be open | Raafay wants to use it directly |
