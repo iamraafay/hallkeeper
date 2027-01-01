@@ -12,51 +12,22 @@
 - (void)enumerateScreensWithCompletionQueue:(dispatch_queue_t)queue
                           completionHandler:(void (^)(NSArray *_Nullable, NSError *_Nullable))handler;
 @end
-@protocol HKInputClientMaking
-- (nullable instancetype)initWithDevice:(id)device error:(NSError **)error;
-@end
 @protocol HKLayer
 - (void)setContentsChanged;
 @end
-
-typedef void *(*TouchFunction)(CGPoint *, CGPoint *, uint32_t, uint64_t, CGSize, uint64_t);
-typedef void *(*ButtonFunction)(uint32_t, uint32_t, uint32_t);
-typedef void *(*KeyFunction)(uint32_t, uint32_t);
-
-static TouchFunction touchFunction;
-static ButtonFunction buttonFunction;
-static KeyFunction keyFunction;
-
-// With Xcode 27.2 and iOS 27.2, touch, Home and keys all have to go to the main screen's target.
-// The targets used with older versions (0x33 for Home, 100 for keys) are silently ignored.
-static const uint32_t mainScreen = 0x32;
 
 static NSError *problem(NSString *text) {
     return [NSError errorWithDomain:@"Hallkeeper" code:1 userInfo:@{NSLocalizedDescriptionKey: text}];
 }
 
-BOOL HKLoad(NSString *developerDir, NSError **error) {
-    static BOOL loaded = NO;
-    @synchronized([NSProcessInfo processInfo]) {
-        if (loaded) return YES;
-        NSString *kitPath = [[developerDir stringByDeletingLastPathComponent]
-            stringByAppendingPathComponent:@"SharedFrameworks/SimulatorKit.framework/SimulatorKit"];
-        void *core = dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW);
-        void *kit = core ? dlopen(kitPath.fileSystemRepresentation, RTLD_NOW) : NULL;
-        if (!kit) {
-            if (error) *error = problem(@"Xcode’s simulators couldn’t be reached. Check that Xcode is installed and has been opened once.");
-            return NO;
-        }
-        touchFunction = (TouchFunction)dlsym(kit, "IndigoHIDMessageForMouseNSEvent");
-        buttonFunction = (ButtonFunction)dlsym(kit, "IndigoHIDMessageForButton");
-        keyFunction = (KeyFunction)dlsym(kit, "IndigoHIDMessageForKeyboardArbitrary");
-        loaded = YES;
-        return YES;
-    }
+static BOOL load(NSError **error) {
+    if (dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW)) return YES;
+    if (error) *error = problem(@"Xcode’s simulators couldn’t be reached. Check that Xcode is installed and has been opened once.");
+    return NO;
 }
 
 BOOL HKEachDevice(NSString *developerDir, NSError **error, void (NS_NOESCAPE ^each)(id<HKDevice>)) {
-    if (!HKLoad(developerDir, error)) return NO;
+    if (!load(error)) return NO;
     Class type = NSClassFromString(@"SimServiceContext");
     if (![type respondsToSelector:@selector(sharedServiceContextForDeveloperDir:error:)]) {
         if (error) *error = problem(@"This version of Xcode isn’t supported yet.");
@@ -90,29 +61,22 @@ id<HKScreen> HKMainScreen(id<HKDevice> device) {
     return nil;
 }
 
-id<HKInputClient> HKMakeInputClient(id<HKDevice> device, NSError **error) {
-    Class type = NSClassFromString(@"SimulatorKit.SimDeviceLegacyHIDClient");
-    if (!type) {
-        if (error) *error = problem(@"This version of Xcode doesn’t accept input from Hallkeeper yet.");
+const char *const HKInputService = "com.apple.coredevice.feature.remote.hid.digitizer";
+
+xpc_connection_t HKConnectInput(id<HKDevice> device, NSError **error) {
+    // libxpc's own functions for reaching from a Mac process into a simulator.
+    xpc_endpoint_t (*endpointFromPort)(mach_port_t) = dlsym(RTLD_DEFAULT, "xpc_endpoint_create_mach_port_4sim");
+    void (*allowSimulator)(xpc_connection_t) = dlsym(RTLD_DEFAULT, "xpc_connection_enable_sim2host_4sim");
+    if (!endpointFromPort || !allowSimulator) {
+        if (error) *error = problem(@"This version of macOS doesn’t let Hallkeeper control simulators yet.");
         return nil;
     }
-    return (id<HKInputClient>)[(id<HKInputClientMaking>)[type alloc] initWithDevice:device error:error];
-}
-
-void *HKTouchMessage(double x, double y, uint64_t eventType) {
-    CGPoint point = CGPointMake(x, y);
-    return touchFunction ? touchFunction(&point, NULL, mainScreen, eventType, CGSizeMake(1, 1), 0) : NULL;
-}
-
-void *HKKeyMessage(uint32_t usage, BOOL down) {
-    void *message = keyFunction ? keyFunction(usage, down ? 1 : 2) : NULL;
-    // SimulatorKit fills in the old target, 0x38 bytes into the message.
-    if (message) *(uint32_t *)((char *)message + 0x38) = mainScreen;
-    return message;
-}
-
-void *HKHomeMessage(BOOL down) {
-    return buttonFunction ? buttonFunction(0, down ? 1 : 2, mainScreen) : NULL;
+    mach_port_t port = [device lookup:@(HKInputService) error:error];
+    if (!port) return nil;
+    xpc_connection_t connection = xpc_connection_create_from_endpoint(endpointFromPort(port));
+    // Without this, messages vanish and nothing says so.
+    allowSimulator(connection);
+    return connection;
 }
 
 BOOL HKRotate(id<HKDevice> device, uint32_t orientation, NSError **error) {

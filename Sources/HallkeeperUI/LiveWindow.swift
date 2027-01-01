@@ -135,7 +135,8 @@ extension ScreenConnection {
     func uprightImage(maxHeight: CGFloat? = nil) -> CGImage? {
         guard let surface else { return nil }
         let upright: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
-        var image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self)).oriented(upright[quarterTurns])
+        // The picture doesn't say which colors it uses, and a guess makes them slightly wrong.
+        var image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self), options: [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!]).oriented(upright[quarterTurns])
         if let maxHeight, image.extent.height > maxHeight {
             let scale = maxHeight / image.extent.height
             image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -177,7 +178,7 @@ struct LiveWindowView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Text(model.sentence).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if let note = model.note { Text(note).font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+            if let note = model.hall.inputProblems[model.id] ?? model.note { Text(note).font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             buttons(row)
         }
         .padding(16)

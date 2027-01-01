@@ -1,7 +1,7 @@
 import Foundation
 import HallkeeperCore
 import IOSurface
-import XcodeBridge
+@preconcurrency import XcodeBridge
 
 /// The simulators in the Xcode on this Mac.
 /// Starting and shutting down go through Apple's own `simctl`. Only the list, the picture and input
@@ -98,7 +98,7 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
 @MainActor final class XcodeScreen: ScreenConnection {
     private let device: HKDevice
     private let screen: HKScreen
-    private var input: HKInputClient?
+    private let input: InputLine
     private let callbackID = UUID()
     private var orientation: UInt32
 
@@ -109,6 +109,16 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
 
     init(device: HKDevice, screen: HKScreen) {
         self.device = device; self.screen = screen
+        // Opened only when input is first sent, so watching never opens a way in.
+        input = InputLine {
+            DeviceInput(connection: try await withCheckedThrowingContinuation { done in
+                DispatchQueue.global(qos: .userInteractive).async {
+                    var error: NSError?
+                    if let connection = HKConnectInput(device, &error) { done.resume(returning: connection) }
+                    else { done.resume(throwing: HallError("The simulator isn’t accepting input. \(error?.localizedDescription ?? "")")) }
+                }
+            })
+        }
         orientation = screen.screenProperties().uiOrientation()
         screen.registerCallbacks(
             with: callbackID, callbackQueue: .main,
@@ -127,37 +137,22 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
 
     func close() {
         onChange = nil
+        // Home lets go a moment after it is pressed.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [input] in input.close() }
         screen.unregisterScreenCallbacks(with: callbackID)
     }
 
-    func send(_ event: SimulatorInput) throws {
+    func send(_ event: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void) {
         switch event {
-        case .touch(let phase, let x, let y):
-            let type: UInt64 = switch phase { case .down: 1; case .up: 2; case .moved: 6 }
-            try post(HKTouchMessage(x, y, type))
-        case .key(let usage, let down): try post(HKKeyMessage(usage, down))
+        case .touch(let phase, let x, let y): input.send(.touch(phase, x: x, y: y), done: done)
+        case .key(let usage, let down): input.send(.key(usage, down: down), done: done)
         case .home:
-            try post(HKHomeMessage(true))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { try? self.post(HKHomeMessage(false)) }
+            input.send(.home(down: true)) { _ in }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [input] in input.send(.home(down: false), done: done) }
         case .rotate(let landscape):
             var error: NSError?
-            guard HKRotate(device, landscape ? 3 : 1, &error) else {
-                throw HallError("Couldn’t rotate it. \(error?.localizedDescription ?? "")")
-            }
+            let turned = HKRotate(device, landscape ? 3 : 1, &error)
+            done(turned ? nil : HallError("Couldn’t rotate it. \(error?.localizedDescription ?? "")"))
         }
-    }
-
-    private func post(_ message: UnsafeMutableRawPointer?) throws {
-        guard let message else { return }
-        if input == nil {
-            // Made only when it is first needed, so watching never opens a way in.
-            var error: NSError?
-            input = HKMakeInputClient(device, &error)
-            if input == nil {
-                free(message)
-                throw HallError("The simulator isn’t accepting input. \(error?.localizedDescription ?? "")")
-            }
-        }
-        input?.send(withMessage: message, freeWhenDone: true, completionQueue: nil, completion: nil)
     }
 }

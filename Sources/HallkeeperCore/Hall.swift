@@ -14,6 +14,8 @@ import Observation
     public private(set) var problem: String?
     /// The latest thing that went wrong with something Raafay asked for.
     public var notice: String?
+    /// Why the latest input didn't arrive, for each simulator where it didn't.
+    public private(set) var inputProblems: [String: String] = [:]
     /// Goes up each second, so that minutes left stay right on screen.
     public private(set) var ticks = 0
 
@@ -205,6 +207,7 @@ import Observation
         }
         set(id, .shutDown)
         state.holds[id] = nil
+        inputProblems[id] = nil
         switch reason {
         case .done: log("finished", "You finished with \(name).", [name])
         case .idle: log("finished", "\(name) was shut down after 15 minutes without input.", [name])
@@ -272,12 +275,18 @@ import Observation
     }
 
     /// The only way input reaches a simulator. Returns false, and sends nothing, when it isn't Raafay's.
+    /// It counts as input only once the simulator took it.
     @discardableResult
     public func send(_ input: SimulatorInput, to id: String, through screen: ScreenConnection) -> Bool {
         guard canControl(id) else { return false }
-        state.holds[id]?.lastInputAwake = clock.awake
-        needsSave = true
-        do { try screen.send(input) } catch { notice = error.localizedDescription; return false }
+        let sent = clock.awake
+        screen.send(input) { [weak self] problem in
+            guard let self, let hold = state.holds[id] else { return }
+            if inputProblems[id] != problem?.text { inputProblems[id] = problem?.text }
+            guard problem == nil else { return }
+            state.holds[id]?.lastInputAwake = max(hold.lastInputAwake, sent)
+            needsSave = true
+        }
         return true
     }
 

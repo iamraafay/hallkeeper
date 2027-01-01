@@ -92,6 +92,25 @@ import XCTest
         XCTAssertEqual(hall.state.turns.count, 3, "watching ends no turn")
     }
 
+    func testInputThatDoesntArriveIsSaidAndNotCounted() async throws {
+        let scene = try await Scene(#"{"simulators": [{"name": "A", "state": "running", "yours": true, "inputFails": "Nothing arrived."}]}"#)
+        let hall = scene.hall, a = scene.id("A"), broken = try await scene.host.connect(to: a)
+        scene.clock.pass(minutes: 14)
+        hall.send(.home, to: a, through: broken)
+        XCTAssertEqual(hall.inputProblems[a], "Nothing arrived.")
+        scene.clock.pass(minutes: 1.1)
+        await hall.refresh()
+        await eventually("freed, as if nothing was sent") { scene.status("A") == .free }
+        XCTAssertNil(hall.inputProblems[a])
+        // The next one that arrives takes the words away.
+        try scene.load(#"{"simulators": [{"name": "A", "state": "running", "yours": true}]}"#)
+        await hall.refresh()
+        hall.send(.home, to: a, through: broken)
+        XCTAssertNotNil(hall.inputProblems[a])
+        hall.send(.home, to: a, through: try await scene.host.connect(to: a))
+        XCTAssertNil(hall.inputProblems[a])
+    }
+
     // 6. Taking over
     func testTakingOver() async throws {
         let scene = try await Scene(), hall = scene.hall

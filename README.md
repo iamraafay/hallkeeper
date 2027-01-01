@@ -35,11 +35,13 @@ scripts/check.sh
 
 This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
 
-One more test needs a real simulator, so it only runs when you name one. It must be shut down and free to use. The test starts it, uses Apple's own apps on it, and shuts it down again.
+One more test needs a real simulator, so it only runs when you name one. It must be shut down and free to use. The test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
 
 ```bash
 HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealSimulator
 ```
+
+Add `HALLKEEPER_WAIT=130` to do everything again 130 seconds after each start.
 
 Set `HALLKEEPER_PICTURES=<folder>` to keep pictures of the windows from either kind of test.
 
@@ -72,7 +74,8 @@ A sample file. Every part except a simulator's `name`, and a turn's `role` and `
     {"name": "Phone 4", "ciProject": "Notes"},
     {"name": "Phone 5", "state": "running", "listed": false},
     {"name": "Phone 6", "fails": "Starting it fails with this reason."},
-    {"name": "Phone 7", "deleted": true}
+    {"name": "Phone 7", "deleted": true},
+    {"name": "Phone 8", "state": "running", "yours": true, "inputFails": "Input to it fails with this reason."}
   ],
   "turns": [
     {"role": "qa", "project": "Notes", "story": "004", "simulators": ["Phone 3"], "minutesLeft": 41},
@@ -96,5 +99,5 @@ A clock file. Every part is optional:
 ## How it is put together
 
 - `HallkeeperCore` holds the rules. `Hall` is the only place that knows who has which simulator, and all input to a simulator goes through it.
-- `HallkeeperSimulators` and `XcodeBridge` reach real simulators. Starting and shutting down use Apple's `simctl`. The picture and input use private parts of Xcode, so a new Xcode can break them.
+- `HallkeeperSimulators` and `XcodeBridge` reach real simulators. Starting and shutting down use Apple's `simctl`. The picture and input use private parts of Xcode, so a new Xcode can break them. Input goes to the same service inside the simulator that Xcode's Device Hub uses, and the service confirms each tap and key. What it doesn't confirm isn't counted as input, and the window says so.
 - `HallkeeperUI` is the panel and the live windows.

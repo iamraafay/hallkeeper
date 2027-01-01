@@ -1,10 +1,11 @@
 // Declarations for the private Xcode interfaces the app calls: CoreSimulator for the list and the
-// picture, SimulatorKit for input. Written from the type information in the installed frameworks
-// (Xcode 27.2). Apple documents none of this, so each new Xcode has to be tested again.
+// picture, and the simulator's own input service. Written from the type information in the installed
+// frameworks (Xcode 27.2). Apple documents none of this, so each new Xcode has to be tested again.
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurfaceObjC.h>
 #import <QuartzCore/QuartzCore.h>
 #import <mach/mach.h>
+#import <xpc/xpc.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -36,28 +37,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (id<HKScreenProperties>)screenProperties;
 @end
 
-@protocol HKInputClient
-- (void)sendWithMessage:(void *)message
-           freeWhenDone:(BOOL)free
-        completionQueue:(nullable dispatch_queue_t)queue
-             completion:(nullable void (^)(NSError *_Nullable))completion;
-@end
-
-/// Loads both frameworks from the Xcode at `developerDir`. Safe to call again.
-BOOL HKLoad(NSString *developerDir, NSError **error);
 /// Calls `each` for every simulator in the usual set. One at a time, because Swift refuses an array
 /// of objects that don't declare the protocol, and Xcode's don't.
 BOOL HKEachDevice(NSString *developerDir, NSError **error, void (NS_NOESCAPE ^each)(id<HKDevice> device));
 /// The main screen of a running simulator. Waits up to 5 seconds, so call it off the main thread.
 id<HKScreen> _Nullable HKMainScreen(id<HKDevice> device);
-id<HKInputClient> _Nullable HKMakeInputClient(id<HKDevice> device, NSError **error);
-
-// Messages for HKInputClient. NULL when SimulatorKit has no such function, or drops the event:
-// it ignores moves that come less than about 16 ms apart.
-/// `eventType` is an NSEventType: 1 down, 2 up, 6 dragged. x and y run 0...1.
-void *_Nullable HKTouchMessage(double x, double y, uint64_t eventType);
-void *_Nullable HKKeyMessage(uint32_t usage, BOOL down);
-void *_Nullable HKHomeMessage(BOOL down);
+/// The service in a running simulator that takes touches, keys and buttons.
+extern const char *const HKInputService;
+/// A connection to that service, not resumed yet. Can wait on CoreSimulator, so call it off the main thread.
+xpc_connection_t _Nullable HKConnectInput(id<HKDevice> device, NSError **error);
 
 /// Turns the simulated device. `orientation` is a UIDeviceOrientation.
 BOOL HKRotate(id<HKDevice> device, uint32_t orientation, NSError **error);

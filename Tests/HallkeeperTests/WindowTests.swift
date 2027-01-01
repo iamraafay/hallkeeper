@@ -131,6 +131,15 @@ import XCTest
         }
     }
 
+    func testTheWindowSaysWhenInputDoesntArrive() async throws {
+        try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true, "inputFails": "Nothing arrived."}]}"#)
+        bar.windows.show(scene.id("A"))
+        await eventually("picture") { model("A")?.hasPicture == true }
+        await settle()
+        await press("Home", in: live("A"))
+        XCTAssertTrue(Reader.words(in: live("A")).contains("Nothing arrived."), "\(Reader.words(in: live("A")))")
+    }
+
     func testStartOpensTheWindowAndDoneClosesIt() async throws {
         try await open()
         await openPanel()

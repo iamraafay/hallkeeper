@@ -31,7 +31,8 @@ public enum SimulatorInput: Equatable, Sendable {
     /// The picture, its size or its direction changed.
     var onChange: (() -> Void)? { get set }
     /// Only `Hall.send` calls this, after checking that the simulator is Raafay's.
-    func send(_ input: SimulatorInput) throws
+    /// `done` gets nil once the simulator took the input, or what went wrong. Moves may get no answer.
+    func send(_ input: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void)
     func close()
 }
 

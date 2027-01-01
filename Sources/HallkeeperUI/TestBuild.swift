@@ -64,6 +64,8 @@ public struct Sample: Codable {
         public var deleted: Bool?
         /// Starting or shutting down fails with this reason.
         public var fails: String?
+        /// Why input to it fails, if it should.
+        public var inputFails: String?
         var id: String { "sample-\(name)-\(system ?? "iOS 27.2")" }
     }
     public struct Place: Codable {
@@ -145,6 +147,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
     @MainActor public func connect(to id: String) async throws -> ScreenConnection {
         guard let entry = entry(id), entry.state == .running else { throw HallError("Its screen isn’t ready yet.") }
         let screen = SampleScreen(name: entry.name)
+        screen.breaks = entry.inputFails
         screens[id, default: []].append(screen)
         return screen
     }
@@ -160,7 +163,11 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
 
     init(name: String) { self.name = name; draw() }
     public func close() { onChange = nil }
-    public func send(_ input: SimulatorInput) throws {
+    /// Makes input fail, with this as the reason.
+    var breaks: String?
+    public func send(_ input: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void) {
+        if let breaks { return done(HallError(breaks)) }
+        defer { done(nil) }
         inputs.append(input)
         if case .rotate(let landscape) = input { quarterTurns = landscape ? 3 : 0 }
         draw()
