@@ -6,7 +6,7 @@ A Mac menu bar app that does two things in one place. Like SimDeck, it lets you 
 - **Name:** Hallkeeper (see Names)
 - **Platform:** a native Mac app, a private web page it serves to your phone, and a small command that agents use
 - **Supported devices:** your Mac on macOS 27 or later, and Safari on your iPhone and iPad
-- **First project to use it:** Carry
+- **First project to use it:** one of Raafay’s own apps
 - **Owner:** Raafay
 - **Created:** 2026-12-31
 - **Approved:** 2026-12-31
@@ -44,7 +44,7 @@ Raafay, running the factory’s Builder, CI and QA for one or more Apple project
 
 ## Demo
 
-Raafay opens the page on an iPhone and sees two simulators live, labelled “QA, Carry” and “CI, Carry”. Raafay taps a third, free one and plays Carry on it. Back on the Mac, the menu shows all three and who is waiting next.
+Raafay opens the page on an iPhone and sees two simulators live, labelled “QA, Example” and “CI, Example”. Raafay taps a third, free one and uses an app on it. Back on the Mac, the menu shows all three and who is waiting next.
 
 ## What changes
 
@@ -111,7 +111,7 @@ Raafay opens the page on an iPhone and sees two simulators live, labelled “QA,
 ## What stays the same
 
 - Claude’s own question, “Let Claude see and control this simulator?”, always comes to Raafay. The app never answers it. Reusing the same simulators should make it rare.
-- Each project’s testing rules, such as keeping Carry muted.
+- Each project’s testing rules, such as keeping an app muted.
 - Raafay’s own use of Xcode.
 
 ## Claude’s own simulator panel
@@ -121,10 +121,8 @@ Claude’s panel shows the same Xcode simulators, so Hallkeeper sees them too. I
 - **The rule for agents:** ask Hallkeeper first, then tell Claude to use the simulator they were given, by name. Version 1 is built on this rule.
 - **Why Hallkeeper starts them:** Claude shuts down simulators it started itself once they go unused, but not ones started outside Claude.
 - **The risk:** with no name, Claude picks a running simulator that no other Claude session is using, or starts another. Once it finishes responding, another session can take the same one. If a simulator is named, Claude uses it even if another session is using it. Claude in the Terminal reaches simulators another way, through computer use.
-- **Tested in the first trial:** whether Claude’s simulator tools, in the app and in the Terminal, can be blocked for an agent with no turn.
-- **If they can’t be blocked,** building stops until Raafay picks one:
-  - Accept that an agent can slip past, and show it as “outside the line”.
-  - Turn Claude’s simulator access off, and let agents tap, type, take screenshots and read the screen through Hallkeeper. That makes version 1 bigger and changes criterion 23. It would probably also turn the panel off in Raafay’s own Claude sessions.
+- **Tested in the first trial:** blocking works in Claude in the Terminal. In the Claude desktop app it couldn’t be tested.
+- **Decided by Raafay on 2027-01-01:** factory agents run in Claude in the Terminal. An agent in the Claude desktop app may slip past, and a simulator it starts shows as “outside the line”.
 
 ## Later
 
@@ -147,7 +145,7 @@ The factory view: stories moving from Builder to CI to QA to approval. Then othe
 - [ ] Unit and integration tests pass in CI
 - [ ] QA: every acceptance criterion works
 - [ ] Product: the build is what Raafay meant
-- [ ] Live check: one real Carry story goes from Builder to QA using only the app, while Raafay watches from the phone
+- [ ] Live check: one real story from another project goes from Builder to QA using only the app, while Raafay watches from the phone
 
 **Build order,** each its own pull request:
 

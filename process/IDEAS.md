@@ -14,7 +14,6 @@ Approvals and decisions only the owner can make. Remove a line once it's settled
 
 | Since | What's needed | Story or idea |
 |---|---|---|
-| 2026-12-31 | Before step 3: what to do about the Claude desktop app's own simulator tools, where blocking is unproven | [001](stories/001-version-1.md) |
 
 ## Stories
 
@@ -22,7 +21,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 3 is next |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. The phone page is being built next, before agents take turns |
 
 ## Ideas
 
@@ -45,6 +44,7 @@ Newest first. Include ideas that were turned down, and why. Include process rule
 
 | Date | Decision | Why |
 |---|---|---|
+| 2027-01-01 | Accept that an agent in the Claude desktop app may slip past the line | Blocking there is untested. The other way would probably turn off Claude's own simulator panel for Raafay |
 | 2027-01-01 | Step 2 is merged | QA passed it, and Raafay approved it |
 | 2026-12-31 | Build version 1, one pull request for each step | The trial's live screen, control and crash setting worked |
 | 2026-12-31 | The repository is public | Raafay is building in public |
