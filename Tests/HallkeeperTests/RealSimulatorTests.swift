@@ -1,7 +1,9 @@
 import AppKit
 import Network
+import Vision
 import XCTest
 @testable import HallkeeperCore
+@testable import HallkeeperPhone
 @testable import HallkeeperSimulators
 @testable import HallkeeperUI
 
@@ -74,6 +76,182 @@ import XCTest
             XCTAssertEqual(hall.status(of: id), .free)
             XCTAssertEqual(hall.simulator(id)?.state, .shutDown)
         }
+    }
+
+    /// Also needs HALLKEEPER_SIMULATOR. First the phone page controls that simulator, then the simulator is the
+    /// phone: its own Safari opens the page, and a finger there controls a made-up simulator.
+    func testRealPhonePage() async throws {
+        guard let id = ProcessInfo.processInfo.environment["HALLKEEPER_SIMULATOR"] else { throw XCTSkip("Set HALLKEEPER_SIMULATOR to a simulator's ID to run this.") }
+        staysBehind = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), storage: Storage(folder: folder))
+        await hall.refresh()
+        guard hall.simulator(id)?.state == .shutDown else { return XCTFail("It must be on this Mac and shut down. It may be someone else's.") }
+        try hall.add(id)
+        let phones = Phones(hall: hall, folder: folder, screenshotFolder: folder, port: 0) { .on(address: "127.0.0.1", interface: "lo0") }
+        phones.turn(on: true)
+        defer { phones.turn(on: false) }
+        let refreshing = Task { while !Task.isCancelled { await hall.refresh(); phones.refresh(); try? await Task.sleep(for: .seconds(1)) } }
+        defer { refreshing.cancel() }
+
+        let page = try await TouchPage(), web = Browser(CGSize(width: 402, height: 740))
+        defer { web.close() }
+        phones.newCode()
+        web.open(phones.code!.link)
+        await web.sees("Simulators")
+        await web.press("Start")
+        await eventually("running", seconds: 120) { hall.row(id).isRunning && !hall.row(id).isBusy }
+        XCTAssertEqual(hall.status(of: id), .yours)
+        await eventually("picture", seconds: 30) { (await web.run("!!picture")) as? Bool == true }
+        await simctl("openurl", id, page.address)
+        await eventually("the page opens", seconds: 60) { page.all("loaded").count == 1 }
+        await settle(4)
+        await provePage(id, hall, web, page, folder)
+        await web.picture("real-page")
+        await asAPhone(id, hall, web)
+        await web.press("Done")
+        await eventually("done", seconds: 60) { hall.status(of: id) == .free }
+        XCTAssertEqual(hall.simulator(id)?.state, .shutDown)
+    }
+
+    private func provePage(_ id: String, _ hall: Hall, _ web: Browser, _ page: TouchPage, _ folder: URL) async {
+        // A tap in its place, and how long until the page shows what it did.
+        page.forget()
+        var delays: [Double] = []
+        // Looks at each picture as the page draws it. A timer would be late, as WebKit slows those in a window nobody sees.
+        await web.run("""
+        (() => { const plain = CanvasRenderingContext2D.prototype.drawImage
+        CanvasRenderingContext2D.prototype.drawImage = function (...all) {
+          plain.apply(this, all)
+          if (this.canvas.id !== 'screen') return
+          window.middle = this.getImageData(this.canvas.width / 2, this.canvas.height / 2, 1, 1).data[0]
+          if (window.delay === null && Math.abs(window.middle - window.before) > 20) window.delay = performance.now() - window.began
+        } })(); 1
+        """)
+        _ = page.newColor()
+        await web.finger("down", 0.25, 0.4); await settle(0.05); await web.finger("up", 0.25, 0.4)
+        await settle(1.5)
+        page.forget()
+        for _ in 1...20 {
+            _ = page.newColor()
+            await web.run("window.delay = null; window.before = window.middle; window.began = performance.now(); 1")
+            await web.finger("down", 0.25, 0.4); await settle(0.05); await web.finger("up", 0.25, 0.4)
+            await eventually("the color", seconds: 6) { (await web.run("window.delay")) as? Double != nil }
+            delays.append(await web.run("window.delay") as? Double ?? 9999)
+            await settle(0.4)
+        }
+        print("From a finger on the page to the change on the page, in milliseconds: \(delays.map { Int($0) })")
+        XCTAssertLessThan(delays.max()!, 2000)
+        XCTAssertEqual(page.all("start").count, 20)
+        XCTAssertEqual(page.all("start").first?[0] ?? 0, 0.25, accuracy: 0.03)
+
+        page.forget()
+        await web.finger("down", 0.5, 0.7)
+        for step in 1...15 { await settle(0.016); await web.finger("move", 0.5, 0.7 - Double(step) * 0.02) }
+        await web.finger("up", 0.5, 0.4)
+        await eventually("a swipe", seconds: 10) { page.all("end").count >= 1 }
+        XCTAssertEqual(page.all("start").count, 1); XCTAssertGreaterThan(page.all("move").count, 4)
+        if let from = page.all("start").first, let to = page.all("end").first { XCTAssertEqual(from[1] - to[1], 0.3, accuracy: 0.03) }
+
+        // Into the page's own field.
+        await web.finger("down", 0.5, page.fieldPlace); await settle(0.05); await web.finger("up", 0.5, page.fieldPlace)
+        await settle(1)
+        await web.press("Keyboard")
+        await web.run("document.execCommand('insertText', false, 'Say \"Hi\", 27 + x!'); 1")
+        await eventually("typing", seconds: 10) { page.texts.last == "Say \"Hi\", 27 + x!" }
+        XCTAssertEqual(page.texts.last, "Say \"Hi\", 27 + x!")
+        await web.press("Close")
+
+        page.forget()
+        await web.press("Rotate")
+        await eventually("turned", seconds: 10) { (await web.run("picture.turns % 2")) as? Int == 1 && (page.all("size").last.map { $0[0] > $0[1] } ?? false) }
+        await settle(1.5)
+        await web.finger("down", 0.3, 0.6); await settle(0.05); await web.finger("up", 0.3, 0.6)
+        await eventually("a turned tap", seconds: 10) { page.all("end").count >= 1 }
+        XCTAssertEqual(page.all("start").first?[0] ?? 0, 0.3, accuracy: 0.03)
+        await web.press("Rotate")
+        await eventually("upright", seconds: 10) { (await web.run("picture.turns")) as? Int == 0 }
+        await settle(1)
+        await web.press("Screenshot")
+        await web.sees("Saved to your Mac’s Desktop.")
+        XCTAssertEqual(try? FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".png") }.count, 1)
+        XCTAssertEqual(page.all("hidden").count, 0)
+        await web.press("Home")
+        await eventually("home", seconds: 10) { page.all("hidden").count == 1 }
+    }
+
+    /// The simulator's Safari is the phone, with a real finger and a real keyboard on glass.
+    private func asAPhone(_ id: String, _ hall: Hall, _ web: Browser) async {
+        do {
+            let scene = try await Scene()
+            scene.phones.turn(on: true)
+            defer { scene.phones.turn(on: false) }
+            let screen = try await hall.host.connect(to: id)
+            defer { screen.close() }
+            scene.phones.newCode()
+            await simctl("openurl", id, scene.phones.code!.link)
+            await eventually("Safari pairs", seconds: 30) { scene.phones.devices.count == 1 }
+            XCTAssertEqual(scene.phones.devices.first?.name, (screen.surface?.width ?? 0) > 1500 ? "iPad" : "iPhone")
+            await settle(4)
+            func picture(_ name: String) {
+                guard let folder = ProcessInfo.processInfo.environment["HALLKEEPER_PICTURES"], let image = Picture(screen)?.image() else { return }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+            }
+            picture("real-safari-list")
+            /// Finds words on the glass, the way a person would.
+            func find(_ words: String) -> CGPoint? { read().first { $0.0.contains(words) }?.1 }
+            func read() -> [(String, CGPoint)] {
+                guard let image = Picture(screen)?.image() else { return [] }
+                let request = VNRecognizeTextRequest()
+                request.recognitionLanguages = ["en-US"]
+                do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { print("Reading the glass failed: \(error)") }
+                return (request.results ?? []).map { ($0.topCandidates(1).first?.string ?? "", CGPoint(x: $0.boundingBox.midX, y: 1 - $0.boundingBox.midY)) }
+            }
+            func touch(_ points: [CGPoint]) async {
+                hall.send(.touch(.down, x: points[0].x, y: points[0].y), to: id, through: screen)
+                for point in points.dropFirst() { await settle(0.016); hall.send(.touch(.moved, x: point.x, y: point.y), to: id, through: screen) }
+                await settle(0.06)
+                hall.send(.touch(.up, x: points.last!.x, y: points.last!.y), to: id, through: screen)
+            }
+            func tap(_ words: String) async {
+                for _ in 1...20 { if find(words) != nil { break }; await settle(0.5) }
+                guard let place = find(words) else { return XCTFail("No “\(words)” on the glass. There is: \(read().map(\.0))") }
+                await touch([place]); await settle(1.5)
+            }
+            func inputs(_ name: String) -> [SimulatorInput] { scene.host.screens[scene.id(name), default: []].flatMap(\.inputs) }
+
+            // Open one of the running ones by its picture, and take it over.
+            await tap("41 min left")
+            await tap("Take Control"); picture("real-safari-question")
+            await settle(0.5)
+            guard let cancel = find("Cancel") else { return XCTFail("No question") }
+            await touch([CGPoint(x: 1 - cancel.x, y: cancel.y)])
+            await eventually("taken over", seconds: 10) { scene.status("D") == .yours || scene.status("E") == .yours }
+            let name = scene.status("D") == .yours ? "D" : "E"
+            await settle(1.5)
+            picture("real-safari-yours")
+            // A swipe on the live screen arrives as one swipe, and Safari neither scrolls nor goes back.
+            let middle = find("Input received") ?? CGPoint(x: 0.5, y: 0.4)
+            await touch((0...15).map { CGPoint(x: middle.x, y: middle.y + Double($0) * 0.01) })
+            await eventually("a swipe", seconds: 10) { if case .touch(.up, _, _) = inputs(name).last { true } else { false } }
+            let all = inputs(name)
+            XCTAssertEqual(all.filter { if case .touch(.down, _, _) = $0 { true } else { false } }.count, 1)
+            XCTAssertGreaterThan(all.count, 6)
+            await tap("Home")
+            await eventually("home", seconds: 10) { inputs(name).last == .home }
+            await tap("Keyboard")
+            await settle(1)
+            picture("real-safari-typing")
+            XCTAssertNotNil(find("Type on the simulator"), "the field stays above the keyboard")
+            for usage in [UInt32(0x0B), 0x0C, 0x2A] { hall.send(.key(usage, down: true), to: id, through: screen); await settle(0.05); hall.send(.key(usage, down: false), to: id, through: screen); await settle(0.1) }
+            await eventually("typing", seconds: 10) { inputs(name).suffix(2) == [.key(0x2A, down: true), .key(0x2A, down: false)] }
+            XCTAssertTrue(inputs(name).contains(.key(0x0B, down: true)) && inputs(name).contains(.key(0x0C, down: true)), "\(inputs(name).suffix(8))")
+            scene.phones.remove(scene.phones.devices[0].id)
+            await settle(2)
+            picture("real-safari-removed")
+            XCTAssertNotNil(find("Pair this device"))
+        } catch { XCTFail("\(error)") }
     }
 
     /// Each check needs something only that input can cause, as seen by a page inside the simulator.
@@ -181,6 +359,8 @@ import XCTest
     private let listener: NWListener
     private var events: [(kind: String, rest: String)] = []
     private var color = [1.0, 1.0, 1.0]
+    /// Where the field is, as a part of the whole screen.
+    let fieldPlace = 0.22
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)/?\(UUID().uuidString)" }
 
     init() async throws {

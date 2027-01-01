@@ -60,7 +60,8 @@ button.danger { color: var(--danger); }
 .back { justify-self: start; padding: 8px 4px; background: none; color: var(--main); white-space: nowrap; }
 .who { display: grid; justify-items: center; min-width: 0; }
 .who h1 { font-size: 17px; text-align: center; overflow-wrap: anywhere; }
-.who .status { text-align: center; }
+.who .status { display: block; text-align: center; text-wrap: balance; }
+.who .status::before { display: inline-block; margin-right: 6px; vertical-align: 1px; }
 #stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
 #screen { position: absolute; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #no-picture { color: var(--quiet); }

@@ -24,6 +24,8 @@ async function ask(what, body, patience) {
 
 /** For everything that changes something. Returns what went wrong, or null. */
 async function act(what, body, patience) {
+  // After a rest, such as in the background, the Mac would call the page's last look at it too old.
+  if (Date.now() - lastSeen > 4000) await refresh()
   try { return (await (await ask(what, { beat: mac?.beat, ...body }, patience)).json()).problem ?? null } catch (error) {
     return error instanceof Unpaired ? null : 'Your Mac didn’t answer, so this may not have been done.'
   }
@@ -258,6 +260,7 @@ function place() {
   Object.assign(box.style, { width: `${width}px`, height: `${height}px` })
 }
 visualViewport.addEventListener('resize', place)
+new ResizeObserver(place).observe($('stage'))
 addEventListener('resize', () => { draw(); place() })
 
 /** The small pictures in the list, one after another. */
@@ -365,4 +368,5 @@ async function begin() {
   keepUp(); watchCards()
 }
 addEventListener('hashchange', () => location.reload())
-begin()
+// Safari shows a page as loading for as long as anything asked for before this is under way.
+addEventListener('load', () => setTimeout(begin, 0))

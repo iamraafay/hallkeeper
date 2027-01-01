@@ -9,6 +9,7 @@ import XCTest
     init(_ size: CGSize, dark: Bool = false) {
         let setup = WKWebViewConfiguration()
         setup.websiteDataStore = .nonPersistent()
+        setup.preferences.inactiveSchedulingPolicy = .none
         // The page rests while it can't be seen, and macOS calls it hidden while the Mac's display sleeps.
         setup.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(document, 'hidden', { get: () => window.isHiddenNow ?? false })", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         view = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: setup)

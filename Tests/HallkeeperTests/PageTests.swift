@@ -39,6 +39,8 @@ import XCTest
             if (e.closest('.card') && e.closest('.card').getBoundingClientRect().bottom - b.bottom < 11) wrong.push(name + ' cuts its words')
             if (e.tagName === 'BUTTON' && (b.height < 44 || b.width < 44)) wrong.push(name + ' is small')
             if (!document.getElementById('one').hidden && e.closest('#one') && (b.top < 0 || b.bottom > innerHeight + .5)) wrong.push(name + ' is below the page') }
+          const box = document.getElementById('screen').getBoundingClientRect(), stage = document.getElementById('stage').getBoundingClientRect()
+          if (box.width && (box.top < stage.top - 1 || box.bottom > stage.bottom + 1)) wrong.push('the screen covers the words around it')
           return wrong.join(', ') })()
         """) as? String
         XCTAssertEqual(wrong, "", what, line: line)
@@ -110,6 +112,13 @@ import XCTest
             let isFocused = await run("document.activeElement.id") as? String
             XCTAssertEqual(isFocused, "type")
             await web.picture("\(name)-typing")
+            // With the phone's keyboard over the lower half of the page.
+            web.view.setFrameSize(CGSize(width: size.width, height: 400))
+            await settle(0.5)
+            await assertFits("typing above a keyboard, \(name)")
+            await web.picture("\(name)-typing-keyboard")
+            web.view.setFrameSize(size)
+            await settle(0.3)
             await run("document.execCommand('insertText', false, 'Hi')")
             await run("document.getElementById('type').dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true }))")
             await eventually("typing") { inputs("A").suffix(8) == [.key(0xE1, down: true), .key(0x0B, down: true), .key(0x0B, down: false), .key(0xE1, down: false), .key(0x0C, down: true), .key(0x0C, down: false), .key(0x2A, down: true), .key(0x2A, down: false)] }
