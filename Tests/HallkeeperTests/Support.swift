@@ -11,7 +11,7 @@ final class FakeClock: HallClock, @unchecked Sendable {
     func sleep(minutes: Double) { now += minutes * 60 }
 }
 
-/// A hall with made-up simulators: A and B free, C kept for Carry's CI, D and E held by one QA turn,
+/// A hall with made-up simulators: A and B free, C kept for Example's CI, D and E held by one QA turn,
 /// F held by a CI turn on its own simulator, X running but not on the list, Y off and not on the list.
 @MainActor final class Scene {
     let host = SampleHost(), clock = FakeClock()
@@ -20,14 +20,14 @@ final class FakeClock: HallClock, @unchecked Sendable {
 
     nonisolated static let standard = """
     {"simulators": [
-      {"name": "A"}, {"name": "B"}, {"name": "C", "ciProject": "Carry"},
+      {"name": "A"}, {"name": "B"}, {"name": "C", "ciProject": "Example"},
       {"name": "D", "state": "running"}, {"name": "E", "state": "running"},
       {"name": "F", "state": "running", "ciProject": "Notes"},
       {"name": "X", "state": "running", "listed": false}, {"name": "Y", "listed": false, "system": "iOS 26.4"}],
      "turns": [
-      {"id": "qa", "role": "qa", "project": "Carry", "story": "012", "simulators": ["D", "E"], "minutesLeft": 41},
+      {"id": "qa", "role": "qa", "project": "Example", "story": "012", "simulators": ["D", "E"], "minutesLeft": 41},
       {"id": "ci", "role": "ci", "project": "Notes", "simulators": ["F"], "minutesLeft": 9},
-      {"id": "build", "role": "builder", "project": "Carry", "story": "013", "minutesLeft": 20}],
+      {"id": "build", "role": "builder", "project": "Example", "story": "013", "minutesLeft": 20}],
      "waiting": [{"role": "qa", "project": "Notes", "simulators": ["B"]}, {"role": "builder", "project": "Notes"}]}
     """
 

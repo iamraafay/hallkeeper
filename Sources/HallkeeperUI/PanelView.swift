@@ -84,7 +84,7 @@ struct PanelView: View {
     }
 }
 
-/// "● In use · QA, Carry · 41 min left". The words carry the meaning; the dot only helps.
+/// "● In use · QA, Example · 41 min left". The words carry the meaning; the dot only helps.
 struct StatusLine: View {
     let row: Hall.Row
     var body: some View {

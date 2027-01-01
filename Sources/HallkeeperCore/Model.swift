@@ -34,7 +34,7 @@ public enum Role: String, Sendable, Codable, CaseIterable {
     }
 }
 
-/// Who an agent is: shown as "QA, Carry".
+/// Who an agent is: shown as "QA, Example".
 public struct Agent: Equatable, Sendable, Codable {
     public var role: Role
     public var project: String

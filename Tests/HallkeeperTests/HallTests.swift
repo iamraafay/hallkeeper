@@ -9,13 +9,13 @@ import XCTest
         let scene = try await Scene(), hall = scene.hall
         XCTAssertEqual(hall.rows.map(\.name), ["A", "B", "C", "D", "E", "F", "X"], "off and unlisted ones stay out")
         XCTAssertEqual(hall.rows.map(\.status.title), ["Free", "Free", "Free, kept for CI", "In use", "In use", "In use", "Outside the line"])
-        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Carry · 012 · 41 min left")
-        XCTAssertEqual(hall.building.map(hall.describe), ["Builder, Carry · 013 · 20 min left"])
+        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Example · 012 · 41 min left")
+        XCTAssertEqual(hall.building.map(hall.describe), ["Builder, Example · 013 · 20 min left"])
         XCTAssertEqual(hall.state.waiting.map(hall.needs), ["Needs B", "Needs no simulator"])
         scene.clock.pass(minutes: 10)
-        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Carry · 012 · 31 min left")
+        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Example · 012 · 31 min left")
         scene.clock.sleep(minutes: 10)
-        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Carry · 012 · 31 min left", "sleep doesn't count")
+        XCTAssertEqual(hall.row(scene.id("D")).detail, "QA, Example · 012 · 31 min left", "sleep doesn't count")
     }
 
     // 4. Start and Done
@@ -97,7 +97,7 @@ import XCTest
         let scene = try await Scene(), hall = scene.hall
         let question = try XCTUnwrap(hall.takeOverQuestion(for: scene.id("D")))
         XCTAssertEqual(question.title, "Take control of D?")
-        XCTAssertEqual(question.message, "QA, Carry, 012, is using it. Its turn will end. It will also lose E, which will be shut down.")
+        XCTAssertEqual(question.message, "QA, Example, 012, is using it. Its turn will end. It will also lose E, which will be shut down.")
         XCTAssertEqual(scene.status("D").title, "In use", "asking changes nothing")
         try hall.confirm(question)
         XCTAssertEqual(scene.status("D"), .yours)
@@ -106,7 +106,7 @@ import XCTest
         try await eventually("E is off") { try await scene.state("E") == .shutDown && hall.state.leaving.isEmpty }
         let kept = try await scene.state("D")
         XCTAssertEqual(kept, .running)
-        XCTAssertEqual(hall.record.last?.text, "You took over D from QA, Carry, and its turn ended. E went back.")
+        XCTAssertEqual(hall.record.last?.text, "You took over D from QA, Example, and its turn ended. E went back.")
         XCTAssertEqual(hall.record.last?.agent?.story, "012")
     }
 
@@ -190,7 +190,7 @@ import XCTest
         XCTAssertEqual(hall.notOnList.map(\.name), ["X", "Y"])
         try hall.add(scene.id("Y")); try hall.add(scene.id("X"))
         XCTAssertEqual(scene.status("Y"), .free); XCTAssertEqual(scene.status("X"), .outside)
-        let reasons = [("B", "an agent is waiting for it"), ("D", "QA, Carry is using it"), ("X", "it is running outside the line")]
+        let reasons = [("B", "an agent is waiting for it"), ("D", "QA, Example is using it"), ("X", "it is running outside the line")]
         for (name, reason) in reasons {
             let problem = await text { try hall.remove(scene.id(name)) }
             XCTAssertEqual(problem, "You can’t remove \(name) because \(reason).")
@@ -222,14 +222,14 @@ import XCTest
     // 25. CI's own
     func testKeepingOneForCI() async throws {
         let scene = try await Scene(), hall = scene.hall
-        XCTAssertEqual(hall.projects, ["Carry", "Notes"])
-        try hall.keep(scene.id("A"), forCIOf: " carry ")
-        XCTAssertEqual(scene.status("A"), .freeForCI(project: "Carry"))
+        XCTAssertEqual(hall.projects, ["Example", "Notes"])
+        try hall.keep(scene.id("A"), forCIOf: " example ")
+        XCTAssertEqual(scene.status("A"), .freeForCI(project: "Example"))
         XCTAssertEqual(scene.status("C"), .free, "one for each project")
-        XCTAssertEqual(hall.record.last?.text, "You kept A for Carry’s CI. C is now free for any agent.")
+        XCTAssertEqual(hall.record.last?.text, "You kept A for Example’s CI. C is now free for any agent.")
         try hall.keep(scene.id("A"), forCIOf: nil)
         XCTAssertEqual(scene.status("A"), .free)
-        let busy = await text { try hall.keep(scene.id("B"), forCIOf: "Carry") }
+        let busy = await text { try hall.keep(scene.id("B"), forCIOf: "Example") }
         XCTAssertEqual(busy, "You can’t change who B is kept for because an agent is waiting for it.")
         let current = await text { try hall.keep(scene.id("A"), forCIOf: "Notes") }
         XCTAssertEqual(current, "Notes’s CI has F now. You can’t change that because CI, Notes is using it.")
@@ -255,7 +255,7 @@ import XCTest
     func testTheRecordTakesAnyKindAndSurvives() async throws {
         let scene = try await Scene()
         let storage = try Storage(folder: scene.folder)
-        try storage.append(Event(time: scene.clock.now, kind: "something new", text: "A later kind.", agent: Agent(role: .ci, project: "Carry"), result: "passed"))
+        try storage.append(Event(time: scene.clock.now, kind: "something new", text: "A later kind.", agent: Agent(role: .ci, project: "Example"), result: "passed"))
         let file = scene.folder.appendingPathComponent("record.jsonl")
         let handle = try FileHandle(forWritingTo: file)
         try handle.seekToEnd(); try handle.write(contentsOf: Data("half a li\n".utf8)); try handle.close()

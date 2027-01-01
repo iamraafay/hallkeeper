@@ -90,7 +90,7 @@ import XCTest
 
     /// Turning makes the window wider, and the question opens on it. Try both in each corner.
     func testLiveWindowsStayOnScreen() async throws {
-        try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}, {"name": "D", "state": "running"}], "turns": [{"role": "qa", "project": "Carry", "simulators": ["D"]}]}"#)
+        try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}, {"name": "D", "state": "running"}], "turns": [{"role": "qa", "project": "Example", "simulators": ["D"]}]}"#)
         let space = try XCTUnwrap(NSScreen.main).visibleFrame
         for name in ["A", "D"] {
             bar.windows.show(scene.id(name))
@@ -124,7 +124,7 @@ import XCTest
                 XCTAssertNotNil(Reader.button(name, in: bar.panelWindow), "\(name) in \(words)")
             }
             XCTAssertNil(Reader.button("Start Y", in: bar.panelWindow))
-            for part in ["Waiting", "Building", "Outside the line", "Free, kept for CI · Carry", "Needs no simulator"] {
+            for part in ["Waiting", "Building", "Outside the line", "Free, kept for CI · Example", "Needs no simulator"] {
                 XCTAssertTrue(words.contains { $0.contains(part) }, "\(part) in \(words)")
             }
             picture(bar.panelWindow, dark ? "panel-now-dark" : "panel-now-light")
@@ -224,7 +224,7 @@ import XCTest
         XCTAssertEqual(scene.hall.state.turns.count, 3, "nothing happens before the answer")
         let sheet = try XCTUnwrap(live("D")?.attachedSheet)
         let words = Reader.words(in: sheet)
-        XCTAssertTrue(words.contains { $0.contains("QA, Carry, 012, is using it") && $0.contains("E, which will be shut down") }, "\(words)")
+        XCTAssertTrue(words.contains { $0.contains("QA, Example, 012, is using it") && $0.contains("E, which will be shut down") }, "\(words)")
         picture(live("D"), "window-question-light")
         await press("Take Control", in: sheet)
         await eventually("yours") { scene.status("D") == .yours }
@@ -248,7 +248,7 @@ import XCTest
         await settle(0.5)
         picture(bar.panelWindow, "panel-settings-light")
         XCTAssertEqual(Reader.button("Remove D", in: bar.panelWindow)?.isEnabled, false)
-        XCTAssertTrue(Reader.words(in: bar.panelWindow).contains { $0.contains("Can’t be changed now: QA, Carry is using it.") })
+        XCTAssertTrue(Reader.words(in: bar.panelWindow).contains { $0.contains("Can’t be changed now: QA, Example is using it.") })
         XCTAssertNotNil(Reader.button("Who A is for: any agent", in: bar.panelWindow))
         await press("Add Y, iOS 26.4", in: bar.panelWindow)
         XCTAssertEqual(scene.status("Y"), .free)
