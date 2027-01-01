@@ -148,6 +148,13 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
             })
     }
 
+    func isOnItsSide() async -> Bool? {
+        let standing = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInteractive).async { [device] in done.resume(returning: HKStanding(device)) }
+        }
+        return switch standing { case 1, 2: false; case 3, 4: true; default: nil }
+    }
+
     func close() {
         onChange = nil
         // Home lets go a moment after it is pressed.

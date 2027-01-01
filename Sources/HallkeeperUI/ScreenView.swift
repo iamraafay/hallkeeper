@@ -78,21 +78,20 @@ final class ScreenView: NSView {
         return CGPoint(x: point.x, y: point.y)
     }
 
-    private func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint) {
+    @discardableResult private func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint) -> Bool {
         lastTouch = point
-        send(.touch(phase, x: point.x, y: point.y))
+        return send(.touch(phase, x: point.x, y: point.y))
     }
     @discardableResult private func send(_ input: SimulatorInput) -> Bool {
         guard let screen else { return false }
-        return hall.send(input, to: id, through: screen)
+        return hall.send(input, to: id, through: screen, from: self)
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let place = convert(event.locationInWindow, from: nil)
         guard pictureFrame.contains(place) else { return }
-        isTouching = true
-        touch(.down, devicePoint(place))
+        isTouching = touch(.down, devicePoint(place))
     }
     override func mouseDragged(with event: NSEvent) {
         if isTouching { touch(.moved, devicePoint(convert(event.locationInWindow, from: nil))) }

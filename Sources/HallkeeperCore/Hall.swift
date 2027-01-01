@@ -16,6 +16,8 @@ import Observation
     public var notice: String?
     /// Why the latest input didn't arrive, for each simulator where it didn't.
     public private(set) var inputProblems: [String: String] = [:]
+    /// Simulators that are turning right now. iOS ignores every touch meanwhile, so none is taken.
+    public private(set) var turning: Set<String> = []
     /// Goes up each second, so that minutes left stay right on screen.
     public private(set) var ticks = 0
 
@@ -305,9 +307,24 @@ import Observation
 
     /// The only way input reaches a simulator. Returns false, and sends nothing, when it isn't Raafay's.
     /// It counts as input only once the simulator took it.
+    /// `hand` is the window or the phone it comes from. A simulator has one finger, and the newest touch gets it.
     @discardableResult
-    public func send(_ input: SimulatorInput, to id: String, through screen: ScreenConnection) -> Bool {
+    public func send(_ input: SimulatorInput, to id: String, through screen: ScreenConnection, from hand: AnyObject? = nil) -> Bool {
         guard canControl(id) else { return false }
+        if case .touch(let phase, let x, let y) = input {
+            let hand = ObjectIdentifier(hand ?? screen)
+            if phase == .down {
+                guard !turning.contains(id) else { inputProblems[id] = Self.wasTurning; return false }
+                if let old = fingers[id] { pass(.touch(.up, x: old.x, y: old.y), to: id, through: screen) }
+            } else if fingers[id]?.hand != hand { return false }
+            fingers[id] = phase == .up ? nil : (hand, x, y)
+        }
+        pass(input, to: id, through: screen)
+        return true
+    }
+    @ObservationIgnored private var fingers: [String: (hand: ObjectIdentifier, x: Double, y: Double)] = [:]
+
+    private func pass(_ input: SimulatorInput, to id: String, through screen: ScreenConnection) {
         let sent = clock.awake
         screen.send(input) { [weak self] problem in
             guard let self, let hold = state.holds[id] else { return }
@@ -316,7 +333,64 @@ import Observation
             state.holds[id]?.lastInputAwake = max(hold.lastInputAwake, sent)
             needsSave = true
         }
+    }
+
+    // MARK: Turning
+
+    public static let wasTurning = "It was still turning, so that tap did nothing. Tap again."
+    /// iOS takes touches again about half a second after the picture turned.
+    private static let settles = Duration.milliseconds(700)
+
+    /// Turns it from how it stands now, whoever turned it last. The simulator itself is asked each time, because
+    /// another window, a phone, or something outside the app may have turned it, and an app may stay upright.
+    @discardableResult
+    public func rotate(_ id: String, through screen: ScreenConnection) -> Bool {
+        guard canControl(id) else { return false }
+        let before = rotations[id]?.task
+        let number = (rotations[id]?.number ?? 0) + 1
+        rotations[id] = (number, Task { [weak self] in
+            // One after the other, so two quick presses turn it there and back.
+            await before?.value
+            await self?.turn(id, through: screen)
+            guard let self, rotations[id]?.number == number else { return }
+            rotations[id] = nil
+        })
+        settle(id, .zero)
         return true
+    }
+    @ObservationIgnored private var rotations: [String: (number: Int, task: Task<Void, Never>)] = [:]
+
+    private func turn(_ id: String, through screen: ScreenConnection) async {
+        let wanted = !(await screen.isOnItsSide() ?? (screen.quarterTurns % 2 == 1))
+        // Just after starting, iOS can miss it. Asking for the same again does no harm.
+        for _ in 1...3 {
+            guard canControl(id) else { return }
+            pass(.rotate(landscape: wanted), to: id, through: screen)
+            settle(id, .milliseconds(400)) // Long enough to see whether the picture turns too.
+            let end = ContinuousClock.now + .seconds(1)
+            while .now < end {
+                if await screen.isOnItsSide() == wanted { return }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        if await screen.isOnItsSide() != nil, canControl(id) { inputProblems[id] = "It didn’t turn. Try again." }
+    }
+
+    /// Whoever shows a simulator says how its picture is turned. This also notices a turn made outside the app.
+    public func sees(_ id: String, quarterTurns: Int) {
+        defer { lastTurns[id] = quarterTurns }
+        if let last = lastTurns[id], last != quarterTurns { settle(id, Self.settles) }
+    }
+    @ObservationIgnored private var lastTurns: [String: Int] = [:]
+    @ObservationIgnored private var settledAt: [String: ContinuousClock.Instant] = [:]
+
+    private func settle(_ id: String, _ time: Duration) {
+        settledAt[id] = max(settledAt[id] ?? .now, .now + time)
+        guard turning.insert(id).inserted else { return }
+        Task {
+            while let end = settledAt[id], .now < end || rotations[id] != nil { try? await Task.sleep(for: .milliseconds(10)) }
+            turning.remove(id)
+        }
     }
 
     /// Input comes many times a second, so its time is saved at most once a second.
@@ -398,6 +472,7 @@ import Observation
 
     private func set(_ id: String, _ new: Simulator.State) {
         if let index = simulators.firstIndex(where: { $0.id == id }) { simulators[index].state = new }
+        lastTurns[id] = nil; fingers[id] = nil
     }
     private func changed() { changes += 1; save() }
     private func save() {

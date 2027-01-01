@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   --back: light-dark(#f2f2f7, #000); --card: light-dark(#fff, #1c1c1e); --words: light-dark(#000, #fff);
-  --quiet: light-dark(#5b5b60, #aeaeb5); --press: light-dark(#e3e3e8, #2c2c2e); --edge: light-dark(#d1d1d6, #38383a);
+  --quiet: light-dark(#5b5b60, #aeaeb5); --press: light-dark(#e3e3e8, #2c2c2e); --edge: light-dark(#d1d1d6, #38383a); --rim: light-dark(rgb(0 0 0 / .16), rgb(255 255 255 / .24));
   --main: light-dark(#0062cc, #0a84ff); --danger: light-dark(#c5221f, #ff6961);
   font: 17px/1.35 -apple-system, system-ui, sans-serif;
   -webkit-text-size-adjust: 100%;
@@ -42,7 +42,11 @@ button.danger { color: var(--danger); }
 .card button::after { content: ""; position: absolute; inset: 0; border-radius: 18px; } /* The whole card takes the tap. */
 .card button:focus-visible { outline: 0; }
 .card .status { margin-top: 4px; }
-.card canvas { display: block; max-width: 100%; height: 200px; margin: 0 auto 6px; background: var(--press); object-fit: contain; }
+/* The picture's own shape, as large as fits, so nothing but the picture is round or gray. */
+.shot { --high: 200px; display: grid; place-items: center; height: var(--high); margin-bottom: 8px; }
+.shot canvas { display: block; width: min(100%, var(--high) * var(--shape, .46)); height: auto; aspect-ratio: var(--shape, .46); border-radius: 14px; background: var(--press); }
+/* A light screen would melt into the page without it. */
+.shot canvas, #screen { box-shadow: 0 0 0 1px var(--rim); }
 .card strong, .lines strong { font-weight: 600; overflow-wrap: anywhere; }
 .lines { border-radius: 18px; background: var(--card); list-style: none; }
 .lines li { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 14px; }
@@ -85,17 +89,18 @@ dialog div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (min-width: 740px) {
   #list { padding-left: max(28px, env(safe-area-inset-left)); padding-right: max(28px, env(safe-area-inset-right)); }
   .cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-  .card canvas { height: 260px; }
+  .shot { --high: 260px; }
   #list section { max-width: 760px; }
   #app.beside { display: grid; grid-template-columns: 340px minmax(0, 1fr); height: 100dvh; }
   #app.beside #list { overflow-y: auto; align-content: start; width: 100%; margin: 0; padding: 20px 16px; border-right: 1px solid var(--edge); }
   #app.beside .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  #app.beside .card canvas { height: 180px; }
+  #app.beside .shot { --high: 180px; }
   #app.beside .card button[aria-current=true]::after { outline: 3px solid var(--main); }
 }
 /* A phone on its side: the screen gets the whole height. */
 @media (max-height: 480px) and (orientation: landscape) {
-  #one { display: grid; grid-template: auto auto auto auto 1fr / minmax(0, 1fr) 240px; column-gap: 16px; }
+  #one { display: grid; grid-template: auto auto auto auto 1fr / minmax(0, 1fr) 310px; column-gap: 16px; }
   #one > * { grid-column: 2; } #one #stage { grid-column: 1; grid-row: 1 / -1; }
-  #one header { grid-template-columns: 1fr; } #one .who { justify-items: start; }
+  #one header { grid-template-columns: auto minmax(0, 1fr); } #one .who { justify-items: end; } .who h1, .who .status { text-align: right; }
+  .shot { --high: 140px; }
 }

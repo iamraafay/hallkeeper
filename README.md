@@ -31,6 +31,8 @@ The page is at port 4255 of the Mac's Tailscale address, and nowhere else. Other
 
 If the picture falls more than about 2 seconds behind, the page says so and takes no taps until it has caught up. On a slow phone or connection, pictures get smaller first.
 
+iOS ignores touches for about half a second while it turns. So after Rotate, the window and the page show "Turning…" and take no taps for a moment. Each press turns the simulator from how it stands then, whoever turned it last.
+
 If the Mac goes quiet, the page says so within 10 seconds, takes no taps, and comes back by itself.
 
 ## Build and run
@@ -52,7 +54,7 @@ scripts/check.sh
 
 This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
 
-Three more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
+Five more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
 
 ```bash
 HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealSimulator
@@ -71,6 +73,16 @@ HALLKEEPER_SIMULATOR=<simulator ID> HALLKEEPER_MINUTES=5 swift test --filter Rea
 ```
 
 Add `HALLKEEPER_SLOW=1` to let that Safari run only a quarter of the time, like a slow phone. `HALLKEEPER_ONLY=one` or `list` tries one view.
+
+The fourth turns the simulator from the Mac's window, from the page and from outside the app, and taps right after each turn. The last one needs two simulators, as an iPhone and an iPad that use the same made-up simulator, together with the Mac's window:
+
+```bash
+HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealRotate
+```
+
+```bash
+HALLKEEPER_SIMULATOR=<iPhone ID> HALLKEEPER_SECOND=<iPad ID> swift test --filter testTwoRealPhones
+```
 
 For the first, add `HALLKEEPER_WAIT=130` to do everything again 130 seconds after each start.
 
@@ -119,7 +131,7 @@ A sample file. Every part except a simulator's `name`, and a turn's `role` and `
 }
 ```
 
-`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
+`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing, one with `"staysUpright": true` has an app that doesn't turn with the device, and one with `"white": true` has a white screen. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
 
 A clock file. Every part is optional:
 

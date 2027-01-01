@@ -108,7 +108,7 @@ function draw() {
   $('empty').hidden = rows.length + building.length > 0
 
   fill($('running'), rows.filter(isOn), row => {
-    const card = copy('<div class="card"><canvas aria-hidden="true" width="1" height="2"></canvas><button><strong></strong><span class="status"></span></button></div>')
+    const card = copy('<div class="card"><div class="shot"><canvas aria-hidden="true" width="1" height="2"></canvas></div><button><strong></strong><span class="status"></span></button></div>')
     card.lastElementChild.onclick = () => open(row.id)
     return card
   }, (card, row) => {
@@ -141,7 +141,7 @@ function draw() {
 
   const row = rows.find(row => row.id === chosen)
   if (chosen && !row) { chosen = null; listNote = 'That simulator is no longer running.' }
-  const isWide = matchMedia('(min-width: 740px)').matches
+  const isWide = matchMedia('(min-width: 740px) and (min-height: 481px)').matches
   $('app').classList.toggle('beside', !!row && isWide)
   $('one').hidden = !row; $('list').hidden = !!row && !isWide
   if (row) drawOne(row)
@@ -172,14 +172,15 @@ function drawOne(row) {
   if (!can) { letGo(); stopTyping() }
   $('screen').ariaLabel = `Live screen of ${row.name}`
   $('screen').hidden = !row.isRunning || !picture
-  $('behind').hidden = !row.isRunning || !isBehind()
+  $('behind').hidden = !row.isRunning || !(isBehind() || turning && can && picture)
+  put($('behind'), isBehind() ? 'The picture is behind. Taps do nothing until it catches up.' : 'Turning…')
   put($('no-picture'), row.isRunning && picture ? '' : row.isBusy ? (row.detail ?? '') + '…' : row.isRunning ? 'Getting the picture…' : 'Shut down')
   if (!row.isRunning) picture = null
 }
 
 // Buttons
 
-function open(id) { if (chosen === id) return; letGo(); stopTyping(); chosen = id; note = listNote = picture = null; draw(); scrollTo(0, 0); watch() }
+function open(id) { if (chosen === id) return; letGo(); stopTyping(); chosen = id; note = listNote = picture = null; turning = false; sureUntil = 0; draw(); scrollTo(0, 0); watch() }
 $('back').onclick = () => { letGo(); stopTyping(); chosen = null; draw() }
 async function start(id) {
   open(id)
@@ -193,7 +194,7 @@ async function start(id) {
 const answers = {
   start: () => start(chosen),
   home: () => send({ kind: 'home' }),
-  rotate: () => send({ kind: 'rotate' }),
+  rotate: () => { send({ kind: 'rotate' }); turns(true); sureUntil = Date.now() + 1500 },
   async screenshot() { const id = chosen, problem = await act('screenshot', { id }, 10000); if (chosen === id) { note = problem ?? 'Saved to your Mac’s Desktop.'; draw() } },
   async done() {
     const id = chosen, asking = act('done', { id })
@@ -222,6 +223,16 @@ let picture = null // The one on screen: its number, how it is turned, its corne
 
 /** Too old to tap on. What is under the finger may be somewhere else by now. 2 seconds is the limit, and saying so takes a moment. */
 const isBehind = () => !!picture && Date.now() - picture.asOf > 1500
+/** It is turning, and takes no taps until it has. The Mac says so, and for a button pressed here the page knows it first. */
+let turning = false, sureUntil = 0
+function turns(now) {
+  if (now) sureUntil = 0
+  else if (Date.now() < sureUntil) return
+  if (now === turning) return
+  turning = now
+  if (now) letGo()
+  draw()
+}
 let wasBehind = false
 setInterval(() => {
   const now = mode === 'ready' && !!chosen && isBehind()
@@ -263,6 +274,7 @@ async function shown(canvases) {
 /** Round like the device. The corner is a part of the device's own width, and percentages follow any size. */
 function round(canvas, { turns, corner }) {
   const size = corner * (turns % 2 ? canvas.height : canvas.width)
+  canvas.style.setProperty('--shape', canvas.width / canvas.height)
   canvas.style.borderRadius = `${size / canvas.width * 100}% / ${size / canvas.height * 100}%`
 }
 
@@ -276,8 +288,9 @@ async function watch() {
     try {
       const [part, quality] = sizes[size], width = Math.round(Math.min($('stage').clientWidth * devicePixelRatio, 1400) * part)
       const asked = Date.now()
-      const answer = await ask('frame', { id, width, quality, after: picture?.number ?? 0, wait: true }, 8000)
+      const answer = await ask('frame', { id, width, quality, after: picture?.number ?? 0, wait: true, turning }, 8000)
       if (me !== watching || chosen !== id) return
+      turns(answer.headers.get('X-Turning') === '1')
       // The Mac says how long it held the question. So at this time, its answer was the newest.
       const waited = answer.headers.get('X-Waited'), asOf = asked + Number(waited)
       if (answer.status !== 200) {
@@ -317,7 +330,7 @@ addEventListener('resize', () => { draw(); place() })
 async function watchCards() {
   const numbers = new Map(), times = new Map()
   let width = 400
-  setInterval(() => { for (const card of $('running').children) card.firstElementChild.classList.toggle('old', Date.now() - times.get(card.dataset.id) > 1500) }, 100)
+  setInterval(() => { for (const card of $('running').children) card.querySelector('canvas').classList.toggle('old', Date.now() - times.get(card.dataset.id) > 1500) }, 100)
   for (;;) {
     await sleep(250)
     if (mode !== 'ready' || document.hidden || $('list').hidden) continue
@@ -325,8 +338,8 @@ async function watchCards() {
     // Two at a time. Safari has few connections to one Mac, and taps need one too.
     const work = async () => {
       for (let card; (card = cards.shift());) {
-        const id = card.dataset.id, canvas = card.firstElementChild
-        if (!mac?.rows.find(row => row.id === id)?.isRunning) { if (numbers.delete(id)) canvas.width = canvas.height = 1; continue }
+        const id = card.dataset.id, canvas = card.querySelector('canvas')
+        if (!mac?.rows.find(row => row.id === id)?.isRunning) { if (numbers.delete(id)) { canvas.width = canvas.height = 1; canvas.removeAttribute('style') } continue }
         if (canvas.width <= 1) numbers.delete(id)
         const asked = Date.now()
         const answer = await ask('frame', { id, width, after: numbers.get(id) ?? 0 }, 4000)
@@ -371,6 +384,7 @@ const where = event => {
 const screen_ = $('screen')
 screen_.addEventListener('pointerdown', event => {
   if (finger !== null || !canControl() || !picture || isBehind() || event.button > 0) return
+  if (turning) { note = 'It was still turning, so that tap did nothing. Tap again.'; draw(); return }
   finger = event.pointerId
   try { screen_.setPointerCapture(finger) } catch { /* The finger is already gone. */ }
   last = where(event)

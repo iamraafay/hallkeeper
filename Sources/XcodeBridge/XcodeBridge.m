@@ -79,6 +79,12 @@ xpc_connection_t HKConnectInput(id<HKDevice> device, NSError **error) {
     return connection;
 }
 
+uint32_t HKStanding(id<HKDevice> device) {
+    uint64_t state = 0;
+    if (![(id)device respondsToSelector:@selector(darwinNotificationGetState:name:error:)]) return 0;
+    return [device darwinNotificationGetState:&state name:@"com.apple.backboardd.rawOrientation" error:nil] ? (uint32_t)state : 0;
+}
+
 BOOL HKRotate(id<HKDevice> device, uint32_t orientation, NSError **error) {
     mach_port_t port = [device lookup:@"PurpleWorkspacePort" error:error];
     if (!port) return NO;

@@ -21,6 +21,8 @@ import HallkeeperCore
         let screen: ScreenConnection
         var picture = 0
         var lastUsed = ContinuousClock.now
+        /// A phone is in the middle of a letter. Another one's Shift must not reach it.
+        var isTyping = false
         init(_ screen: ScreenConnection) { self.screen = screen }
     }
     /// One phone's finger and buttons on one simulator.
@@ -31,7 +33,6 @@ import HallkeeperCore
         var isOver = false
         /// Where the finger is, while it is down.
         var finger: (x: Double, y: Double)?
-        var landscape: Bool?
         /// When the phone last sent something. It repeats a finger that stays down.
         var lastSeen = ContinuousClock.now
     }
@@ -51,6 +52,8 @@ import HallkeeperCore
         var id: String?, turn: String?
         var code: String?, kind: String?
         var width: Double?, quality: Double?, after: Int?, wait: Bool?
+        /// Whether the page knows that it is turning.
+        var turning: Bool?
         var events: [PhoneEvent]?
     }
 
@@ -189,6 +192,7 @@ import HallkeeperCore
         feeds[id] = feed
         let changed = { [weak self, weak feed] in
             guard let self, let feed else { return }
+            hall.sees(id, quarterTurns: feed.screen.quarterTurns)
             pictures += 1
             feed.picture = pictures
         }
@@ -202,10 +206,10 @@ import HallkeeperCore
         guard let id = ask.id, let feed = try? await feed(id) else { return .init(status: 204) }
         let began = ContinuousClock.now
         // How long the phone's question was held here. It uses this to know how old its picture is.
-        func waited() -> [String: String] { ["X-Waited": "\(Int((ContinuousClock.now - began) / .milliseconds(1)))"] }
+        func waited() -> [String: String] { ["X-Waited": "\(Int((ContinuousClock.now - began) / .milliseconds(1)))", "X-Turning": hall.turning.contains(id) ? "1" : "0"] }
         while feed.picture == ask.after ?? 0 || feed.screen.surface == nil {
             guard phones.isPaired(device.id), feeds[id] === feed else { return .init(status: 204) }
-            guard ask.wait == true, .now < began + .milliseconds(500) else { return .init(status: 204, headers: feed.screen.surface == nil ? [:] : waited()) }
+            guard ask.wait == true, hall.turning.contains(id) == ask.turning ?? false, .now < began + .milliseconds(500) else { return .init(status: 204, headers: feed.screen.surface == nil ? [:] : waited()) }
             try? await Task.sleep(for: .milliseconds(8))
         }
         let width = min(max(ask.width ?? 400, 100), 1400), quality = min(max(ask.quality ?? 0.7, 0.3), 0.8), number = feed.picture, turns = feed.screen.quarterTurns
@@ -237,7 +241,7 @@ import HallkeeperCore
         func now() -> Double { Double((ContinuousClock.now - began).components.attoseconds) / 1e15 + Double((ContinuousClock.now - began).components.seconds) * 1000 }
         /// What to add to the phone's clock to get ours.
         var shift: Double?
-        func pass(_ input: SimulatorInput) { hall.send(input, to: id, through: feed.screen) }
+        @discardableResult func pass(_ input: SimulatorInput) -> Bool { hall.send(input, to: id, through: feed.screen, from: hand) }
         while true {
             // A finger that is down may still have more to say.
             while hand.events.isEmpty {
@@ -257,17 +261,19 @@ import HallkeeperCore
                 let point = devicePoint(x: x, y: y, quarterTurns: event.turns ?? 0)
                 if event.kind == .down {
                     if let old = hand.finger { pass(.touch(.up, x: old.x, y: old.y)) }
-                    pass(.touch(.down, x: point.x, y: point.y))
-                    hand.finger = point
+                    hand.finger = pass(.touch(.down, x: point.x, y: point.y)) ? point : nil
                 } else if hand.finger != nil {
-                    pass(.touch(event.kind == .up ? .up : .moved, x: point.x, y: point.y))
-                    hand.finger = event.kind == .up ? nil : point
+                    let isStillMine = pass(.touch(event.kind == .up ? .up : .moved, x: point.x, y: point.y))
+                    hand.finger = event.kind == .up || !isStillMine ? nil : point
                 }
             case .text, .key:
                 let presses = event.kind == .key ? [Keys.named[event.text ?? ""]].compactMap { $0 } : (event.text ?? "").prefix(1000).compactMap(Keys.presses)
                 for press in presses {
+                    while feed.isTyping { try? await Task.sleep(for: .milliseconds(2)) }
                     if hand.isOver { return }
                     feed.lastUsed = .now
+                    feed.isTyping = true
+                    defer { feed.isTyping = false }
                     if press.shift { pass(.key(0xE1, down: true)) }
                     pass(.key(press.usage, down: true))
                     try? await Task.sleep(for: .milliseconds(10))
@@ -276,11 +282,7 @@ import HallkeeperCore
                     try? await Task.sleep(for: .milliseconds(10))
                 }
             case .home: pass(.home)
-            case .rotate:
-                // What was asked for last, because an app that stays upright doesn't report the turn.
-                let next = !(hand.landscape ?? (feed.screen.quarterTurns % 2 == 1))
-                hand.landscape = next
-                pass(.rotate(landscape: next))
+            case .rotate: hall.rotate(id, through: feed.screen)
             }
         }
     }
@@ -290,7 +292,7 @@ import HallkeeperCore
         hand.events = []
         guard let finger = hand.finger else { return }
         hand.finger = nil
-        if let feed = feeds[id] { hall.send(.touch(.up, x: finger.x, y: finger.y), to: id, through: feed.screen) }
+        if let feed = feeds[id] { hall.send(.touch(.up, x: finger.x, y: finger.y), to: id, through: feed.screen, from: hand) }
     }
 
     // MARK: Keeping tidy

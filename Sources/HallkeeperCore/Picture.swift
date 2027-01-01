@@ -29,7 +29,11 @@ public struct Picture: @unchecked Sendable {
     }
 
     private func scaled(_ scale: CGFloat) -> CIImage {
-        scale < 1 ? image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : image
+        guard scale < 1 else { return image }
+        // Whole pixels, and the edge continued past itself. Otherwise the last row comes out half empty, as a dark line.
+        let size = CGSize(width: max(1, (image.extent.width * scale).rounded()), height: max(1, (image.extent.height * scale).rounded()))
+        return image.clampedToExtent().transformed(by: CGAffineTransform(scaleX: size.width / image.extent.width, y: size.height / image.extent.height))
+            .cropped(to: CGRect(origin: .zero, size: size))
     }
     public func image(maxHeight: CGFloat = .infinity) -> CGImage? {
         let small = scaled(maxHeight / image.extent.height)

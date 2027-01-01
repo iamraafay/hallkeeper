@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable id<HKRuntime>)runtime;
 - (nullable id<HKDeviceType>)deviceType;
 - (id)io;
+- (BOOL)darwinNotificationGetState:(uint64_t *)state name:(NSString *)name error:(NSError **)error __attribute__((swift_error(none)));
 - (mach_port_t)lookup:(NSString *)service error:(NSError **)error __attribute__((swift_error(none)));
 @end
 
@@ -52,6 +53,9 @@ extern const char *const HKInputService;
 /// A connection to that service, not resumed yet. Can wait on CoreSimulator, so call it off the main thread.
 xpc_connection_t _Nullable HKConnectInput(id<HKDevice> device, NSError **error);
 
+/// How the simulated device itself stands, as a UIDeviceOrientation, also while an app stays upright.
+/// 0 when it doesn't say, as before its first turn. Can wait on CoreSimulator, so call it off the main thread.
+uint32_t HKStanding(id<HKDevice> device);
 /// Turns the simulated device. `orientation` is a UIDeviceOrientation.
 BOOL HKRotate(id<HKDevice> device, uint32_t orientation, NSError **error);
 

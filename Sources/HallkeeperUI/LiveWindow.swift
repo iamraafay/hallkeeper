@@ -20,7 +20,6 @@ import SwiftUI
     @ObservationIgnored var onShape: ((CGSize) -> Void)?
     @ObservationIgnored var close: (() -> Void)?
     @ObservationIgnored private var following: Task<Void, Never>?
-    @ObservationIgnored private var landscape: Bool?
     @ObservationIgnored private var shape = CGSize.zero
 
     init(id: String, hall: Hall, screenshotFolder: URL) {
@@ -41,7 +40,7 @@ import SwiftUI
         let isRunning = hall.row(id).isRunning
         if !isRunning, let old = screen {
             old.close()
-            screen = nil; hasPicture = false; quarterTurns = 0; landscape = nil; note = nil
+            screen = nil; hasPicture = false; quarterTurns = 0; note = nil
         } else if isRunning, screen == nil, let new = try? await hall.host.connect(to: id) {
             guard !Task.isCancelled else { new.close(); return }
             new.onChange = { [weak self] in self?.pictureChanged() }
@@ -60,6 +59,7 @@ import SwiftUI
         guard let screen else { return }
         view?.refreshPicture()
         if hasPicture != (screen.surface != nil) { hasPicture = screen.surface != nil }
+        hall.sees(id, quarterTurns: screen.quarterTurns)
         if quarterTurns != screen.quarterTurns { quarterTurns = screen.quarterTurns }
         guard let surface = screen.surface else { return }
         let size = quarterTurns % 2 == 1 ? CGSize(width: surface.height, height: surface.width) : CGSize(width: surface.width, height: surface.height)
@@ -76,17 +76,10 @@ import SwiftUI
     // MARK: Buttons
 
     func start() { note = nil; Task { do { try await hall.start(id) } catch { note = error.localizedDescription } } }
-    func home() { note = nil; press(.home) }
-    func rotate() {
-        note = nil
-        // What was asked for last, because an app that stays upright doesn't report the turn.
-        let next = !(landscape ?? (quarterTurns % 2 == 1))
-        if press(.rotate(landscape: next)) { landscape = next }
-    }
-    @discardableResult private func press(_ input: SimulatorInput) -> Bool {
-        guard let screen else { return false }
-        return hall.send(input, to: id, through: screen)
-    }
+    func home() { note = nil; if let screen { hall.send(.home, to: id, through: screen) } }
+    func rotate() { note = nil; if let screen { hall.rotate(id, through: screen) } }
+    /// Takes no taps for a moment, and shows it.
+    var isTurning: Bool { hall.turning.contains(id) && hall.canControl(id) && hasPicture }
     func done() {
         note = nil
         Task {
@@ -128,7 +121,10 @@ struct LiveWindowView: View {
                 StatusLine(row: row)
             }
             ZStack {
-                ScreenArea(model: model)
+                ScreenArea(model: model).opacity(model.isTurning ? 0.4 : 1)
+                if model.isTurning {
+                    Text("Turning…").padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial, in: .rect(cornerRadius: 16)).allowsHitTesting(false)
+                }
                 if !model.hasPicture {
                     RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.quaternary)
                         .aspectRatio(0.46, contentMode: .fit)

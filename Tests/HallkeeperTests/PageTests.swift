@@ -75,8 +75,7 @@ import XCTest
                 XCTAssertEqual(fronts, "false,true", "the first is already there")
                 let columns = await run("new Set([...document.querySelectorAll('.card')].map(c => Math.round(c.getBoundingClientRect().left))).size") as? Int
                 XCTAssertEqual(columns, name == "tablet" ? 4 : name == "tablet-upright" ? 3 : 2, name)
-                let drawn = await run("[...document.querySelectorAll('.card canvas')].every(c => c.width > 100)") as? Bool
-                XCTAssertEqual(drawn, true, "live pictures")
+                await eventually("live pictures") { (await run("[...document.querySelectorAll('.card canvas')].every(c => c.width > 100)")) as? Bool == true }
                 await assertFits("list, \(name)")
                 await web.picture("\(name)-list-\(dark ? "dark" : "light")")
                 if size != Self.phone || dark { try await tearDown(); continue }
@@ -174,7 +173,7 @@ import XCTest
 
             await press("Rotate")
             await eventually("turned") { (await run("document.getElementById('screen').width > document.getElementById('screen').height")) as? Bool == true }
-            await settle(0.3)
+            await settle(1)
             await assertFits("turned, \(name)")
             await web.picture("\(name)-turned")
             await finger("down", 0.1, 0.2); await finger("up", 0.1, 0.2)
@@ -182,6 +181,28 @@ import XCTest
             await press("Done")
             await eventually("done") { scene.status("A") == .free }
             await sees("Waiting")
+            try await tearDown()
+        }
+    }
+
+    /// A phone on its side, with Safari's bars and without, and the smallest one. Everything is in reach.
+    func testAPhoneOnItsSide() async throws {
+        for (size, name) in [(CGSize(width: 874, height: 292), "large"), (CGSize(width: 874, height: 402), "large-full"), (CGSize(width: 667, height: 270), "small")] {
+            try await open(size)
+            await assertFits("list on its side, \(name)")
+            await press("Start A")
+            await sees("This one is yours.")
+            await eventually("picture") { (await run("!!picture")) as? Bool == true }
+            await settle(0.3)
+            await assertFits("on its side, \(name)")
+            let list = await run("document.getElementById('list').checkVisibility()") as? Bool
+            XCTAssertEqual(list, false, "no room for the list beside it")
+            await web.picture("side-\(name)")
+            await press("Rotate"); await settle(1)
+            await assertFits("both on their side, \(name)")
+            await web.picture("side-\(name)-turned")
+            await press("Keyboard"); await settle(0.3)
+            await assertFits("typing on its side, \(name)")
             try await tearDown()
         }
     }

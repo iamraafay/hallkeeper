@@ -74,6 +74,10 @@ public struct Sample: Codable {
         public var inputFails: String?
         /// Its screen never stops changing, and every picture carries the time. See `MovingPicture`.
         public var moves: Bool?
+        /// Its app stays upright when the device turns.
+        public var staysUpright: Bool?
+        /// Its screen is all white.
+        public var white: Bool?
         var id: String { "sample-\(name)-\(system ?? "iOS 27.2")" }
     }
     public struct Place: Codable {
@@ -130,6 +134,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [Sample.Entry] = []
     public var delay: Duration = .seconds(1)
+    @MainActor public private(set) var devices: [String: SampleDevice] = [:]
     @MainActor public private(set) var screens: [String: [SampleScreen]] = [:]
 
     public init() {}
@@ -150,11 +155,15 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         if let reason = entry.fails { throw HallError(reason) }
         set(id, first)
         try await Task.sleep(for: delay)
+        await MainActor.run { devices[id] = nil }
         set(id, last)
     }
     @MainActor public func connect(to id: String) async throws -> ScreenConnection {
         guard let entry = entry(id), entry.state == .running else { throw HallError("Its screen isn’t ready yet.") }
-        let screen = SampleScreen(name: entry.name)
+        let screen = SampleScreen(name: entry.name, device: devices[id] ?? SampleDevice())
+        devices[id] = screen.device
+        screen.device.staysUpright = entry.staysUpright == true
+        screen.isWhite = entry.white == true
         screen.breaks = entry.inputFails
         if entry.moves == true { screen.move() }
         screens[id, default: []].append(screen)
@@ -162,16 +171,55 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
     }
 }
 
+/// What every connection to one made-up simulator shares. It turns as a real one does: the picture follows a moment
+/// later, and touches are ignored until the turn is over.
+@MainActor public final class SampleDevice {
+    public private(set) var isOnItsSide = false
+    public private(set) var quarterTurns = 0
+    public var staysUpright = false
+    /// From every connection, in the order it came.
+    public fileprivate(set) var inputs: [SimulatorInput] = []
+    /// Each way it was asked to stand.
+    public private(set) var asked: [Bool] = []
+    /// Touches that came while it turned.
+    public private(set) var lost: [SimulatorInput] = []
+    fileprivate var onTurn: [() -> Void] = []
+    private var turnedAt: ContinuousClock.Instant?
+
+    public func turn(landscape: Bool) {
+        isOnItsSide = landscape; asked.append(landscape)
+        Task {
+            try? await Task.sleep(for: .milliseconds(80))
+            let new = isOnItsSide && !staysUpright ? 3 : 0
+            guard new != quarterTurns else { return }
+            quarterTurns = new; turnedAt = .now
+            for tell in onTurn { tell() }
+        }
+    }
+    fileprivate func ignores(_ input: SimulatorInput) -> Bool {
+        guard case .touch = input, let turnedAt, .now < turnedAt + .milliseconds(500) else { return false }
+        lost.append(input)
+        return true
+    }
+}
+
 /// A drawn screen that shows what input reached it, so a test can see whether any did.
 @MainActor public final class SampleScreen: ScreenConnection {
     public private(set) var surface: IOSurface?
-    public private(set) var quarterTurns = 0
+    public var quarterTurns: Int { device.quarterTurns }
+    public func isOnItsSide() async -> Bool? { device.isOnItsSide }
+    public let device: SampleDevice
+    var isWhite = false { didSet { draw() } }
     public var corner = 0.15
     public var onChange: (() -> Void)?
     public private(set) var inputs: [SimulatorInput] = []
     private let name: String
 
-    init(name: String) { self.name = name; draw() }
+    init(name: String, device: SampleDevice) {
+        self.name = name; self.device = device
+        draw()
+        device.onTurn.append { [weak self] in self?.onChange?() }
+    }
     public func close() { onChange = nil; moving?.cancel() }
     private var moving: Task<Void, Never>?
     fileprivate func move() {
@@ -185,14 +233,17 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
             }
         }
     }
+    /// No picture comes through, as when something on the way is stuck.
+    public var isStuck = false { didSet { if isStuck { surface = nil } else { draw(); onChange?() } } }
     /// Makes input fail, with this as the reason.
     var breaks: String?
     public func send(_ input: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void) {
         if let breaks { return done(HallError(breaks)) }
         defer { done(nil) }
-        inputs.append(input)
+        if device.ignores(input) { return }
+        inputs.append(input); device.inputs.append(input)
         if moving != nil { return }
-        if case .rotate(let landscape) = input { quarterTurns = landscape ? 3 : 0 }
+        if case .rotate(let landscape) = input { device.turn(landscape: landscape) }
         draw()
         onChange?()
     }
@@ -204,7 +255,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         defer { new.unlock(options: [], seed: nil); surface = new }
         guard let context = CGContext(data: new.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: new.bytesPerRow,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
-        context.setFillColor(CGColor(red: 0.16, green: 0.24, blue: 0.42, alpha: 1))
+        context.setFillColor(isWhite ? CGColor(red: 1, green: 1, blue: 1, alpha: 1) : CGColor(red: 0.16, green: 0.24, blue: 0.42, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)

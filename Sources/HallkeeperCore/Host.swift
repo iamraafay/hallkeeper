@@ -21,6 +21,7 @@ public enum SimulatorInput: Equatable, Sendable {
     /// A USB keyboard usage code.
     case key(UInt32, down: Bool)
     case home
+    /// `Hall.rotate` decides which way.
     case rotate(landscape: Bool)
 }
 
@@ -28,6 +29,8 @@ public enum SimulatorInput: Equatable, Sendable {
     var surface: IOSurface? { get }
     /// Clockwise quarter turns that make the picture upright. The surface itself never turns.
     var quarterTurns: Int { get }
+    /// Whether the device itself lies on its side, which an app that stays upright doesn't show. Nil when it doesn't say.
+    func isOnItsSide() async -> Bool?
     /// How round the device's own corners are, as a part of the surface's width.
     var corner: Double { get }
     /// The picture, its size or its direction changed.
