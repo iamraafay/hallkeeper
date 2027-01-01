@@ -220,7 +220,7 @@ struct LiveWindowView: View {
     public func show(_ id: String, start: Bool = false) {
         defer { if start { open[id]?.model.start() } }
         if let window = open[id]?.window {
-            NSApp.activate(); window.makeKeyAndOrderFront(nil); return
+            comeForward(); window.makeKeyAndOrderFront(nil); return
         }
         let model = LiveModel(id: id, hall: hall, screenshotFolder: screenshotFolder)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 380, height: 800),
@@ -239,22 +239,30 @@ struct LiveWindowView: View {
         Self.fit(window, to: CGSize(width: 46, height: 100))
         window.center()
         // Side by side rather than on top of each other.
-        if open.count > 1 { window.setFrameOrigin(CGPoint(x: window.frame.minX + CGFloat(open.count - 1) * 40, y: window.frame.minY)) }
+        if open.count > 1, let space = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            window.setFrameOrigin(Self.inside(space, window.frame.offsetBy(dx: CGFloat(open.count - 1) * 40, dy: 0)))
+        }
         model.follow()
-        NSApp.activate()
+        comeForward()
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Gives the window the simulator's shape, with room for the words and buttons, within the Mac's screen.
-    private static func fit(_ window: NSWindow, to shape: CGSize) {
+    /// Gives the window the simulator's shape, with room for the words and buttons, and keeps all of it on the Mac's screen.
+    static func fit(_ window: NSWindow, to shape: CGSize) {
+        let space = (window.screen ?? NSScreen.main)?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1200, height: 800)
         let around = CGSize(width: 32, height: 170)
-        let space = (window.screen ?? NSScreen.main)?.visibleFrame.size ?? CGSize(width: 1200, height: 800)
-        let longest = min(700, space.height - around.height - 60)
+        let titleBar = window.frameRect(forContentRect: .zero).height
+        let longest = min(700, space.height - around.height - titleBar)
         let scale = min(longest / max(shape.width, shape.height), (space.width - around.width) / shape.width)
         let size = CGSize(width: max(340, shape.width * scale + around.width), height: max(420, shape.height * scale + around.height))
         let middle = CGPoint(x: window.frame.midX, y: window.frame.maxY)
         window.setContentSize(size)
-        window.setFrameOrigin(CGPoint(x: middle.x - window.frame.width / 2, y: middle.y - window.frame.height))
+        window.setFrameOrigin(inside(space, CGRect(x: middle.x - window.frame.width / 2, y: middle.y - window.frame.height, width: window.frame.width, height: window.frame.height)))
+    }
+    /// The nearest place where all of `frame` is inside `space`. If it can't be, its top left corner is.
+    static func inside(_ space: CGRect, _ frame: CGRect) -> CGPoint {
+        CGPoint(x: max(space.minX, min(frame.minX, space.maxX - frame.width)),
+                y: min(space.maxY - frame.height, max(frame.minY, space.minY)))
     }
 
     /// Closing a window never ends Raafay's turn with the simulator.

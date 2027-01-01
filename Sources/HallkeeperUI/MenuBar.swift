@@ -2,6 +2,10 @@ import AppKit
 import HallkeeperCore
 import SwiftUI
 
+/// Test builds can stay behind other apps, so a test doesn't take the keyboard from whoever is using the Mac.
+@MainActor public var staysBehind = false
+@MainActor func comeForward() { if !staysBehind { NSApp.activate() } }
+
 /// The key in the menu bar, and the panel under it.
 @MainActor public final class MenuBar: NSObject, NSPopoverDelegate {
     private let hall: Hall
@@ -19,13 +23,17 @@ import SwiftUI
             self?.popover.performClose(nil)
             self?.windows.show(id, start: start)
         }, quit: { NSApp.terminate(nil) })
-        popover.contentViewController = NSHostingController(rootView: view)
+        let hosting = NSHostingController(rootView: view)
+        // The contents never resize the panel. macOS keeps its bottom corner when they do, so it grows off the top of the screen.
+        hosting.sizingOptions = []
+        popover.contentViewController = hosting
         popover.behavior = .transient
         popover.delegate = self
         item.button?.image = NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil)
         item.button?.imagePosition = .imageLeading
         item.button?.target = self
         item.button?.action = #selector(toggle)
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         showCount()
     }
 
@@ -40,13 +48,30 @@ import SwiftUI
 
     @objc func toggle() {
         guard let button = item.button else { return }
-        if popover.isShown { popover.performClose(nil); return }
-        NSApp.activate()
+        if popover.isShown { popover.performClose(nil) } else { open(under: button) }
+    }
+
+    func open(under view: NSView) {
+        comeForward()
         // Without this the panel copies the menu bar, which can be dark on a light Mac.
         popover.appearance = NSApp.effectiveAppearance
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // macOS picks the place from this size, so it has to be right before the panel opens.
+        let screen = view.window?.screen ?? NSScreen.main
+        panel.size = Self.size(in: screen?.visibleFrame.size ?? PanelModel.fullSize)
+        popover.contentSize = panel.size
+        popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         panel.opened()
     }
+
+    /// The panel's full size, or less on a small screen. `space` is the screen without the menu bar and Dock.
+    static func size(in space: CGSize) -> CGSize {
+        let full = PanelModel.fullSize, edge: CGFloat = 30 // The arrow, and a little room below.
+        return CGSize(width: min(full.width, space.width - edge), height: min(full.height, space.height - edge))
+    }
+
+    /// The screen it was placed for may be gone or smaller, so the next press places it again.
+    @objc private func screensChanged() { popover.close() }
+
     public func popoverDidClose(_ notification: Notification) { panel.closed() }
 
     var isOpen: Bool { popover.isShown }

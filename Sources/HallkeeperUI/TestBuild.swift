@@ -11,6 +11,7 @@ public struct TestOptions {
     public var data: URL?
     public var screenshots: URL?
     public var only: Set<String>?
+    public var behind = false
 
     public init(_ arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -21,6 +22,7 @@ public struct TestOptions {
         clock = value("--clock").map { URL(fileURLWithPath: $0) }
         data = value("--data").map { URL(fileURLWithPath: $0) }
         screenshots = value("--screenshots").map { URL(fileURLWithPath: $0) }
+        behind = arguments.contains("--behind")
         only = value("--only").map { Set($0.uppercased().split(separator: ",").map(String.init)) }
     }
 }

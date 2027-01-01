@@ -32,6 +32,7 @@ import HallkeeperUI
         screenshots = options.screenshots ?? screenshots
         if let file = options.clock { clock = TestClock(file: file) }
         host = XcodeHost(only: options.only)
+        staysBehind = options.behind
         if let file = options.sample {
             if try Sample(file: file).simulators != nil { host = SampleHost() }
             let sample = SampleFile(file: file)

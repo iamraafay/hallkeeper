@@ -59,6 +59,7 @@ open "build/Hallkeeper Test.app" --args --sample "$PWD/sample.json" --clock "$PW
 | `--data <folder>` | Keeps the app's list and history there |
 | `--screenshots <folder>` | Saves screenshots there instead of the Desktop |
 | `--only <IDs>` | Sees only these real simulators, separated by commas |
+| `--behind` | Never comes to the front by itself, so it doesn't take the keyboard from whoever is using the Mac |
 
 A sample file. Every part except a simulator's `name`, and a turn's `role` and `project`, is optional:
 

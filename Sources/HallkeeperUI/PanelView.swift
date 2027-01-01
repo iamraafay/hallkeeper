@@ -10,6 +10,9 @@ public enum PanelSection: String, CaseIterable, Identifiable {
 @MainActor @Observable final class PanelModel {
     let hall: Hall
     var section = PanelSection.now
+    static let fullSize = CGSize(width: 400, height: 540)
+    /// Set by `MenuBar` before the panel opens.
+    var size = fullSize
     private(set) var pictures: [String: CGImage] = [:]
 
     @ObservationIgnored private var screens: [String: ScreenConnection] = [:]
@@ -75,7 +78,7 @@ struct PanelView: View {
                 }
             }
         }
-        .frame(width: 400, height: 540)
+        .frame(width: model.size.width, height: model.size.height)
         // Solid, so the words stay readable whatever is behind the panel.
         .background { Rectangle().fill(.windowBackground).ignoresSafeArea() }
     }

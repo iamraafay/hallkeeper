@@ -9,6 +9,7 @@ import XCTest
 
     private func open(_ json: String = Scene.standard, dark: Bool = false) async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
+        staysBehind = true
         Reader.turnOn()
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         scene = try await Scene(json)
@@ -17,6 +18,7 @@ import XCTest
         bar.popover.behavior = .applicationDefined
     }
     override func tearDown() async throws {
+        guard bar != nil else { return }
         for (window, _) in bar.windows.open.values { window.close() }
         if bar.panelWindow?.isVisible == true { bar.toggle() }
         bar.remove()
@@ -37,8 +39,78 @@ import XCTest
             print("The panel didn't open on press \(press). Item at \(String(describing: bar.itemFrame))")
         }
         XCTAssertTrue(bar.isOpen)
+        assertOnScreen(bar.panelWindow, "panel")
         Reader.turnOn()
         await settle(0.7)
+    }
+
+    /// All of it, and not under the menu bar. A panel's own frame has a see-through edge, so measure what is in it.
+    private func assertOnScreen(_ window: NSWindow?, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard let window, let screen = window.screen ?? NSScreen.main else { return XCTFail("No \(what)", file: file, line: line) }
+        let seen = window.contentView.map { window.convertToScreen($0.convert($0.bounds, to: nil)) } ?? window.frame
+        let part = window === bar.panelWindow ? seen : window.frame
+        XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(part), "\(what) is at \(part), but the screen is \(screen.visibleFrame)", file: file, line: line)
+    }
+
+    /// Opens the panel under keys at both ends and the middle of every display's menu bar.
+    func testThePanelStaysOnScreen() async throws {
+        try await open()
+        for screen in NSScreen.screens {
+            for x in [screen.frame.minX, screen.frame.midX, screen.frame.maxX - 40] {
+                let key = NSWindow(contentRect: CGRect(x: x, y: screen.visibleFrame.maxY, width: 40, height: 24), styleMask: .borderless, backing: .buffered, defer: false)
+                key.isReleasedWhenClosed = false
+                key.level = .statusBar
+                key.contentView = NSView()
+                key.orderFrontRegardless()
+                bar.open(under: key.contentView!)
+                await settle(0.5)
+                for section in PanelSection.allCases {
+                    bar.panel.section = section
+                    await settle(0.2)
+                    assertOnScreen(bar.panelWindow, "\(section) under a key at \(x)")
+                }
+                let panel = try XCTUnwrap(bar.panelWindow).frame
+                XCTAssertEqual(panel.height, 566, accuracy: 30, "the whole panel, with its arrow")
+                XCTAssertTrue(panel.minX <= x + 40 && panel.maxX >= x, "it is under its key")
+                bar.popover.close()
+                key.close()
+                await settle(0.3)
+            }
+        }
+    }
+
+    func testSizesOnASmallScreen() async throws {
+        XCTAssertEqual(MenuBar.size(in: CGSize(width: 1440, height: 870)), PanelModel.fullSize)
+        XCTAssertEqual(MenuBar.size(in: CGSize(width: 800, height: 500)).height, 470)
+        let space = CGRect(x: -1000, y: 50, width: 1000, height: 600)
+        XCTAssertEqual(LiveWindows.inside(space, CGRect(x: -100, y: 400, width: 300, height: 500)), CGPoint(x: -300, y: 150))
+        XCTAssertEqual(LiveWindows.inside(space, CGRect(x: -1200, y: 0, width: 300, height: 500)), CGPoint(x: -1000, y: 50))
+        XCTAssertEqual(LiveWindows.inside(space, CGRect(x: -900, y: 50, width: 300, height: 700)).y, -50, "too tall: the top still shows")
+    }
+
+    /// Turning makes the window wider, and the question opens on it. Try both in each corner.
+    func testLiveWindowsStayOnScreen() async throws {
+        try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}, {"name": "D", "state": "running"}], "turns": [{"role": "qa", "project": "Carry", "simulators": ["D"]}]}"#)
+        let space = try XCTUnwrap(NSScreen.main).visibleFrame
+        for name in ["A", "D"] {
+            bar.windows.show(scene.id(name))
+            await eventually("picture") { model(name)?.hasPicture == true }
+            assertOnScreen(live(name), name)
+        }
+        let window = try XCTUnwrap(live("A")), asked = try XCTUnwrap(live("D"))
+        for (x, y) in [(space.minX, space.minY), (space.maxX, space.minY), (space.minX, space.maxY), (space.maxX, space.maxY)] {
+            for w in [window, asked] { w.setFrameOrigin(LiveWindows.inside(space, CGRect(origin: CGPoint(x: x, y: y), size: w.frame.size))) }
+            for _ in 1...2 {
+                model("A")?.rotate()
+                await settle(0.3)
+                assertOnScreen(window, "turned at \(x), \(y)")
+            }
+            model("D")?.ask()
+            await settle(0.7)
+            assertOnScreen(asked.attachedSheet, "question at \(x), \(y)")
+            model("D")?.question = nil
+            await settle(0.5)
+        }
     }
 
     func testThePanel() async throws {

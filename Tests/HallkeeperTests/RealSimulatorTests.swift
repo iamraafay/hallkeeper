@@ -24,6 +24,7 @@ import XCTest
             throw XCTSkip("Set HALLKEEPER_SIMULATOR to a simulator's ID to run this.")
         }
         NSApplication.shared.setActivationPolicy(.accessory)
+        staysBehind = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let host = XcodeHost(only: [id])
