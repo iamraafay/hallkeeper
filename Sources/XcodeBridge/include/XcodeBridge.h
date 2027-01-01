@@ -13,11 +13,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)name;
 @end
 
+@protocol HKDeviceType <NSObject>
+- (nullable NSDictionary *)capabilities;
+@end
+
 @protocol HKDevice <NSObject>
 - (NSUUID *)UDID;
 - (NSString *)name;
 - (unsigned long long)state; // 0 creating, 1 shut down, 2 starting, 3 running, 4 shutting down
 - (nullable id<HKRuntime>)runtime;
+- (nullable id<HKDeviceType>)deviceType;
 - (id)io;
 - (mach_port_t)lookup:(NSString *)service error:(NSError **)error __attribute__((swift_error(none)));
 @end

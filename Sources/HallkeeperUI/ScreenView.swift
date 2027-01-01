@@ -66,7 +66,7 @@ final class ScreenView: NSView {
         picture.bounds = CGRect(origin: .zero, size: turns % 2 == 1 ? CGSize(width: frame.height, height: frame.width) : frame.size)
         picture.position = CGPoint(x: frame.midX, y: frame.midY)
         picture.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
-        picture.cornerRadius = min(frame.width, frame.height) * 0.1
+        picture.cornerRadius = picture.bounds.width * (screen?.corner ?? 0)
     }
 
     // MARK: Touch

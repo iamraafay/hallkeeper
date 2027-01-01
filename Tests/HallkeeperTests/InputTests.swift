@@ -103,3 +103,18 @@ import XPC
             "payload": ["usagePage": 12, "usageCode": 64, "state": 1]])
     }
 }
+
+final class CornerTests: XCTestCase {
+    private func corner(_ kind: String, screen: UInt32 = 1) throws -> Double {
+        let file = URL(fileURLWithPath: "/Library/Developer/CoreSimulator/Profiles/DeviceTypes/\(kind).simdevicetype/Contents/Resources/capabilities.plist")
+        guard let data = try? Data(contentsOf: file) else { throw XCTSkip("No \(kind) in this Xcode") }
+        return XcodeHost.corner(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any], screen: screen)
+    }
+    func testCornersFitEachDevice() throws {
+        XCTAssertEqual(try corner("iPhone 18 Pro"), 62.0 / 402, accuracy: 0.001)
+        XCTAssertEqual(try corner("iPad Air 11-inch (M4)"), 18.0 / 820, accuracy: 0.001)
+        XCTAssertEqual(try corner("iPhone SE (3rd generation)"), 0)
+        XCTAssertEqual(try corner("iPhone Duo"), 8 * 3.0 / 1398, accuracy: 0.001)
+        XCTAssertEqual(XcodeHost.corner(nil, screen: 1), 0)
+    }
+}

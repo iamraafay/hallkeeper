@@ -85,13 +85,25 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
         }
     }
 
+    /// From what Xcode knows about each kind of device. The smallest corner counts when they differ,
+    /// as on a folding one, so nothing on the screen is cut off.
+    static func corner(_ capabilities: [AnyHashable: Any]?, screen id: UInt32) -> Double {
+        let inner = capabilities?["capabilities"] as? [String: Any] ?? capabilities as? [String: Any]
+        let displays = inner?["displays"] as? [[String: Any]] ?? []
+        func number(_ display: [String: Any], _ key: String) -> Double? { (display[key] as? NSNumber)?.doubleValue }
+        guard let display = displays.first(where: { number($0, "screenID") == Double(id) }),
+              let width = number(display, "width"), width > 0, let scale = number(display, "scale") else { return 0 }
+        let corners = ["UL", "UR", "LL", "LR"].map { number(display, "cornerRadius\($0)") ?? 0 }
+        return (corners.min() ?? 0) * scale / width
+    }
+
     @MainActor public func connect(to id: String) async throws -> ScreenConnection {
-        let (device, screen) = try await run { [self] in
+        let (device, screen, corner) = try await run { [self] in
             let device = try device(id)
             guard device.state() == 3, let screen = HKMainScreen(device) else { throw HallError("Its screen isn’t ready yet.") }
-            return (device, screen)
+            return (device, screen, Self.corner(device.deviceType()?.capabilities(), screen: screen.screenProperties().screenID()))
         }
-        return XcodeScreen(device: device, screen: screen)
+        return XcodeScreen(device: device, screen: screen, corner: corner)
     }
 }
 
@@ -102,13 +114,14 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
     private let callbackID = UUID()
     private var orientation: UInt32
 
+    let corner: Double
     private(set) var surface: IOSurface?
     var onChange: (() -> Void)?
     /// uiOrientation: 1 upright, 2 upside down, 3 and 4 landscape.
     var quarterTurns: Int { switch orientation { case 2: 2; case 3: 1; case 4: 3; default: 0 } }
 
-    init(device: HKDevice, screen: HKScreen) {
-        self.device = device; self.screen = screen
+    init(device: HKDevice, screen: HKScreen, corner: Double) {
+        self.device = device; self.screen = screen; self.corner = corner
         // Opened only when input is first sent, so watching never opens a way in.
         input = InputLine {
             DeviceInput(connection: try await withCheckedThrowingContinuation { done in

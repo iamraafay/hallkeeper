@@ -157,6 +157,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
 @MainActor public final class SampleScreen: ScreenConnection {
     public private(set) var surface: IOSurface?
     public private(set) var quarterTurns = 0
+    public var corner = 0.15
     public var onChange: (() -> Void)?
     public private(set) var inputs: [SimulatorInput] = []
     private let name: String

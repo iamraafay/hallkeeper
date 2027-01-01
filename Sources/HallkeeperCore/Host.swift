@@ -28,6 +28,8 @@ public enum SimulatorInput: Equatable, Sendable {
     var surface: IOSurface? { get }
     /// Clockwise quarter turns that make the picture upright. The surface itself never turns.
     var quarterTurns: Int { get }
+    /// How round the device's own corners are, as a part of the surface's width.
+    var corner: Double { get }
     /// The picture, its size or its direction changed.
     var onChange: (() -> Void)? { get set }
     /// Only `Hall.send` calls this, after checking that the simulator is Raafay's.
