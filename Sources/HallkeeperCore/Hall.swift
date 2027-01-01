@@ -1,0 +1,393 @@
+import Foundation
+import Observation
+
+/// The one owner of who has which simulator. Every window reads from it, and every change goes through it.
+@MainActor @Observable public final class Hall {
+    public static let idleLimit: TimeInterval = 15 * 60
+
+    public private(set) var state: HallState
+    /// Oldest first.
+    public private(set) var record: [Event]
+    /// What Xcode last reported.
+    public private(set) var simulators: [Simulator] = []
+    /// Why the simulators can't be read, if they can't.
+    public private(set) var problem: String?
+    /// The latest thing that went wrong with something Raafay asked for.
+    public var notice: String?
+    /// Why the latest input didn't arrive, for each simulator where it didn't.
+    public private(set) var inputProblems: [String: String] = [:]
+    /// Goes up each second, so that minutes left stay right on screen.
+    public private(set) var ticks = 0
+
+    private var starting: Set<String> = []
+    private var stopping: Set<String> = []
+    /// Goes up with each change the app makes, so an older reading can't undo it.
+    private var changes = 0
+
+    @ObservationIgnored public let clock: HallClock
+    @ObservationIgnored public let host: SimulatorHost
+    @ObservationIgnored private let storage: Storage
+
+    public init(host: SimulatorHost, clock: HallClock, storage: Storage) throws {
+        self.host = host; self.clock = clock; self.storage = storage
+        state = try storage.loadState()
+        record = storage.loadRecord()
+        if state.bootID != clock.bootID {
+            // The Mac restarted, so every simulator was shut down.
+            let names = state.holds.keys.map { name(of: $0) }.sorted()
+            state.holds = [:]; state.turns = []; state.waiting = []; state.leaving = []
+            state.bootID = clock.bootID
+            if !names.isEmpty { log("freed", "The Mac restarted, so \(Self.join(names)) \(names.count == 1 ? "is" : "are") no longer yours.", names) }
+            save()
+        }
+    }
+
+    // MARK: What the windows show
+
+    public struct Row: Identifiable, Equatable {
+        public var id: String
+        public var name: String
+        public var status: Status
+        public var isRunning: Bool
+        /// It is starting or shutting down, so its button waits.
+        public var isBusy: Bool
+        /// More about the status, such as the agent and its minutes left.
+        public var detail: String?
+    }
+
+    /// The list, then anything else that is running on this Mac.
+    public var rows: [Row] {
+        _ = ticks
+        let listed = state.list.map(\.id)
+        let others = simulators.filter { !listed.contains($0.id) && ($0.state != .shutDown || state.holds[$0.id] != nil || state.leaving.contains($0.id)) }
+        return (listed + others.map(\.id)).map(row)
+    }
+
+    public func row(_ id: String) -> Row {
+        _ = ticks
+        let status = status(of: id), now = simulator(id)?.state ?? .shutDown
+        let isStarting = starting.contains(id) || now == .starting
+        let isStopping = stopping.contains(id) || state.leaving.contains(id) || now == .shuttingDown
+        var detail: String?
+        switch status {
+        case .inUse(let turn): detail = describe(turn)
+        case .freeForCI(let project): detail = project
+        default: break
+        }
+        if isStopping { detail = "Shutting down" } else if isStarting { detail = "Starting" }
+        else if status == .yours && now == .shutDown { detail = "Shut down" }
+        return Row(id: id, name: name(of: id), status: status, isRunning: now == .running, isBusy: isStarting || isStopping, detail: detail)
+    }
+
+    public func status(of id: String) -> Status {
+        if state.holds[id] != nil { return .yours }
+        if let turn = state.turns.first(where: { $0.simulators.contains(id) }) { return .inUse(turn) }
+        let isShutDown = (simulator(id)?.state ?? .shutDown) == .shutDown
+        if !isShutDown && !state.leaving.contains(id) { return .outside }
+        if let project = listed(id)?.ciProject { return .freeForCI(project: project) }
+        return .free
+    }
+
+    /// Turns that use no simulator. Each has a line of its own.
+    public var building: [Turn] { state.turns.filter(\.simulators.isEmpty) }
+
+    public func describe(_ turn: Turn) -> String {
+        _ = ticks
+        let minutes = max(0, Int(((turn.endsAwake - clock.awake) / 60).rounded(.up)))
+        return [turn.agent.title, turn.agent.story, "\(minutes) min left"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    public func needs(_ request: Request) -> String {
+        request.simulators.isEmpty ? "Needs no simulator" : "Needs " + Self.join(request.simulators.map(name(of:)))
+    }
+
+    public func simulator(_ id: String) -> Simulator? { simulators.first { $0.id == id } }
+    public func listed(_ id: String) -> ListedSimulator? { state.list.first { $0.id == id } }
+    public func name(of id: String) -> String { listed(id)?.name ?? simulator(id)?.name ?? "A deleted simulator" }
+
+    // MARK: Keeping up with Xcode
+
+    /// Runs every second.
+    public func refresh() async {
+        ticks += 1
+        let before = changes
+        do {
+            let found = try await host.simulators()
+            problem = nil
+            guard before == changes else { return }
+            if found != simulators { simulators = found }
+            await dropDeleted(found)
+            followNames(found)
+        } catch {
+            problem = error.localizedDescription
+            return // Never guess from a reading that failed.
+        }
+        for id in state.leaving where !stopping.contains(id) { Task { await finishLeaving(id) } }
+        for (id, hold) in state.holds where clock.awake - hold.lastInputAwake >= Self.idleLimit && !stopping.contains(id) && !starting.contains(id) {
+            Task { await giveBack(id, because: .idle) }
+        }
+    }
+
+    private func dropDeleted(_ found: [Simulator]) async {
+        let present = Set(found.map(\.id))
+        let known = Set(state.list.map(\.id)).union(state.holds.keys).union(state.leaving).union(state.turns.flatMap(\.simulators))
+        for id in known.subtracting(present) where await host.isDeleted(id) {
+            let name = name(of: id)
+            state.holds[id] = nil
+            state.leaving.remove(id)
+            for index in state.turns.indices { state.turns[index].simulators.removeAll { $0 == id } }
+            if listed(id) != nil {
+                state.list.removeAll { $0.id == id }
+                log("removed", "\(name) left the list because it was deleted in Xcode.", [name])
+            }
+            save()
+        }
+    }
+
+    /// Follows a rename in Xcode, unless the new name is taken: names on the list stay unique.
+    private func followNames(_ found: [Simulator]) {
+        for simulator in found {
+            guard let index = state.list.firstIndex(where: { $0.id == simulator.id }), state.list[index].name != simulator.name,
+                  !state.list.contains(where: { $0.id != simulator.id && Self.same($0.name, simulator.name) }) else { continue }
+            state.list[index].name = simulator.name
+            save()
+        }
+    }
+
+    // MARK: Raafay's simulators
+
+    /// Starts a free simulator and makes it Raafay's. Also restarts one of Raafay's that was shut down some other way.
+    public func start(_ id: String) async throws {
+        let name = name(of: id), wasYours = state.holds[id] != nil
+        switch status(of: id) {
+        case .yours: guard simulator(id)?.state == .shutDown else { return }
+        case .free: guard !state.leaving.contains(id), listed(id) != nil else { throw HallError("\(name) isn’t ready to start yet.") }
+        case .freeForCI: throw HallError("\(name) is kept for CI, so you can’t start it.")
+        case .inUse: throw HallError("An agent is using \(name).")
+        case .outside: throw HallError("\(name) was already started some other way.")
+        }
+        guard !starting.contains(id) else { return }
+        // Taken before anything else can happen, so nobody can slip in between.
+        starting.insert(id)
+        state.holds[id] = Hold(lastInputAwake: clock.awake)
+        changed()
+        defer { starting.remove(id) }
+        do {
+            try await host.start(id)
+        } catch {
+            if !wasYours { state.holds[id] = nil }
+            changed()
+            throw HallError("Couldn’t start \(name). \(error.localizedDescription)")
+        }
+        set(id, .running)
+        state.holds[id]?.lastInputAwake = clock.awake
+        log("started", "You started \(name).", [name])
+        changed()
+    }
+
+    public func done(with id: String) async { await giveBack(id, because: .done) }
+
+    private enum Reason { case done, idle }
+
+    private func giveBack(_ id: String, because reason: Reason) async {
+        guard state.holds[id] != nil, !stopping.contains(id), !starting.contains(id) else { return }
+        let name = name(of: id)
+        // It stays Raafay's until it is really off, so it never looks like someone else's.
+        stopping.insert(id)
+        defer { stopping.remove(id) }
+        changes += 1
+        do {
+            if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
+        } catch {
+            notice = "Couldn’t shut down \(name), so it is still yours. \(error.localizedDescription)"
+            // Without this, an idle one would be tried again every second.
+            state.holds[id]?.lastInputAwake = clock.awake
+            changed()
+            return
+        }
+        set(id, .shutDown)
+        state.holds[id] = nil
+        inputProblems[id] = nil
+        switch reason {
+        case .done: log("finished", "You finished with \(name).", [name])
+        case .idle: log("finished", "\(name) was shut down after 15 minutes without input.", [name])
+        }
+        changed()
+    }
+
+    // MARK: Taking over
+
+    public struct TakeOver: Identifiable, Equatable {
+        public var id: String { simulator + turn.id }
+        public var simulator: String
+        public var turn: Turn
+        public var title: String
+        public var message: String
+    }
+
+    /// The question to confirm, or nil when this simulator can't be taken over.
+    public func takeOverQuestion(for id: String) -> TakeOver? {
+        guard case .inUse(let turn) = status(of: id), listed(id)?.ciProject == nil else { return nil }
+        let others = turn.simulators.filter { $0 != id }.map(name(of:))
+        let who = [turn.agent.title, turn.agent.story].compactMap { $0 }.joined(separator: ", ")
+        var message = "\(who), is using it. Its turn will end."
+        if !others.isEmpty { message += " It will also lose \(Self.join(others)), which will be shut down." }
+        return TakeOver(simulator: id, turn: turn, title: "Take control of \(name(of: id))?", message: message)
+    }
+
+    /// Ends exactly the turn the question was about. If that turn is over, nobody else's ends.
+    public func confirm(_ question: TakeOver) throws {
+        let id = question.simulator, name = name(of: id)
+        guard case .inUse(let turn) = status(of: id), turn.id == question.turn.id else {
+            throw HallError("That turn has already ended, so nothing was changed.")
+        }
+        guard listed(id)?.ciProject == nil else { throw HallError("\(name) is kept for CI, so you can only watch it.") }
+        let others = turn.simulators.filter { $0 != id }
+        state.turns.removeAll { $0.id == turn.id }
+        state.holds[id] = Hold(lastInputAwake: clock.awake)
+        state.leaving.formUnion(others)
+        var text = "You took over \(name) from \(turn.agent.title), and its turn ended."
+        if !others.isEmpty { text += " \(Self.join(others.map(self.name(of:)))) went back." }
+        log("took over", text, [name] + others.map(self.name(of:)), agent: turn.agent)
+        changed()
+        for other in others { Task { await finishLeaving(other) } }
+    }
+
+    private func finishLeaving(_ id: String) async {
+        guard state.leaving.contains(id), !stopping.contains(id) else { return }
+        stopping.insert(id)
+        defer { stopping.remove(id) }
+        changes += 1
+        do {
+            if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
+            set(id, .shutDown)
+        } catch {
+            notice = "Couldn’t shut down \(name(of: id)). \(error.localizedDescription)"
+        }
+        state.leaving.remove(id)
+        changed()
+    }
+
+    // MARK: Input
+
+    public func canControl(_ id: String) -> Bool {
+        state.holds[id] != nil && !stopping.contains(id) && simulator(id)?.state == .running
+    }
+
+    /// The only way input reaches a simulator. Returns false, and sends nothing, when it isn't Raafay's.
+    /// It counts as input only once the simulator took it.
+    @discardableResult
+    public func send(_ input: SimulatorInput, to id: String, through screen: ScreenConnection) -> Bool {
+        guard canControl(id) else { return false }
+        let sent = clock.awake
+        screen.send(input) { [weak self] problem in
+            guard let self, let hold = state.holds[id] else { return }
+            if inputProblems[id] != problem?.text { inputProblems[id] = problem?.text }
+            guard problem == nil else { return }
+            state.holds[id]?.lastInputAwake = max(hold.lastInputAwake, sent)
+            needsSave = true
+        }
+        return true
+    }
+
+    /// Input comes many times a second, so its time is saved at most once a second.
+    @ObservationIgnored private var needsSave = false
+    public func saveIfNeeded() { if needsSave { needsSave = false; save() } }
+
+    // MARK: The list
+
+    public var notOnList: [Simulator] {
+        simulators.filter { listed($0.id) == nil }
+            .sorted { ($0.name.localizedLowercase, $0.system) < ($1.name.localizedLowercase, $1.system) }
+    }
+
+    public func add(_ id: String) throws {
+        guard let simulator = simulator(id) else { throw HallError("That simulator is no longer on this Mac.") }
+        guard listed(id) == nil else { return }
+        guard !state.list.contains(where: { Self.same($0.name, simulator.name) }) else {
+            throw HallError("There is already a simulator called \(simulator.name) on the list. Rename one of them in Xcode first.")
+        }
+        state.list.append(ListedSimulator(id: id, name: simulator.name))
+        log("added", "You added \(simulator.name) to the list.", [simulator.name])
+        changed()
+    }
+
+    public func remove(_ id: String) throws {
+        if let reason = whyBusy(id) { throw HallError("You can’t remove \(name(of: id)) because \(reason).") }
+        guard let listed = listed(id) else { return }
+        state.list.removeAll { $0.id == id }
+        log("removed", "You removed \(listed.name) from the list.", [listed.name])
+        changed()
+    }
+
+    /// Why a simulator can't be removed or kept for someone else right now.
+    public func whyBusy(_ id: String) -> String? {
+        switch status(of: id) {
+        case .inUse(let turn): return "\(turn.agent.title) is using it"
+        case .yours: return "it is yours right now"
+        case .outside: return "it is running outside the line"
+        case .free, .freeForCI:
+            if state.leaving.contains(id) { return "it is shutting down" }
+            return state.waiting.contains { $0.simulators.contains(id) } ? "an agent is waiting for it" : nil
+        }
+    }
+
+    /// Projects the app has heard of.
+    public var projects: [String] {
+        var names: [String] = []
+        let all = state.list.compactMap(\.ciProject) + state.turns.map(\.agent.project) + state.waiting.map(\.agent.project) + record.compactMap(\.agent?.project)
+        for name in all where !names.contains(where: { Self.same($0, name) }) { names.append(name) }
+        return names.sorted { $0.localizedLowercase < $1.localizedLowercase }
+    }
+
+    /// Keeps a simulator for a project's CI, or for any agent with nil. Each project has at most one.
+    public func keep(_ id: String, forCIOf project: String?) throws {
+        guard let index = state.list.firstIndex(where: { $0.id == id }) else { return }
+        let name = state.list[index].name
+        var project = project?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if project?.isEmpty == true { throw HallError("Type the project’s name first.") }
+        if let known = project.flatMap({ typed in projects.first { Self.same($0, typed) } }) { project = known }
+        guard state.list[index].ciProject != project else { return }
+        if let reason = whyBusy(id) { throw HallError("You can’t change who \(name) is kept for because \(reason).") }
+        var text = "You made \(name) free for any agent."
+        if let project {
+            text = "You kept \(name) for \(project)’s CI."
+            if let old = state.list.firstIndex(where: { $0.ciProject.map { Self.same($0, project) } ?? false }) {
+                if let reason = whyBusy(state.list[old].id) {
+                    throw HallError("\(project)’s CI has \(state.list[old].name) now. You can’t change that because \(reason).")
+                }
+                state.list[old].ciProject = nil
+                text += " \(state.list[old].name) is now free for any agent."
+            }
+        }
+        state.list[index].ciProject = project
+        log("kept for", text, [name])
+        changed()
+    }
+
+    // MARK: Helpers
+
+    private func set(_ id: String, _ new: Simulator.State) {
+        if let index = simulators.firstIndex(where: { $0.id == id }) { simulators[index].state = new }
+    }
+    private func changed() { changes += 1; save() }
+    private func save() {
+        do { try storage.save(state) } catch { notice = "Couldn’t save. \(error.localizedDescription)" }
+    }
+    private func log(_ kind: String, _ text: String, _ simulators: [String] = [], agent: Agent? = nil) {
+        let event = Event(time: clock.now, kind: kind, text: text, agent: agent, simulators: simulators)
+        record.append(event)
+        do { try storage.append(event) } catch { notice = "Couldn’t save the history. \(error.localizedDescription)" }
+    }
+    static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
+    static func join(_ names: [String]) -> String { names.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) }
+
+    #if TEST_BUILD
+    /// Puts made-up turns, places and list entries in, from a file outside the app.
+    public func load(list: [ListedSimulator], turns: [Turn], waiting: [Request], holds: [String: Hold], events: [Event]?) {
+        state.list = list; state.turns = turns; state.waiting = waiting; state.holds = holds; state.leaving = []
+        if let events { record = events }
+        changed()
+    }
+    #endif
+}
