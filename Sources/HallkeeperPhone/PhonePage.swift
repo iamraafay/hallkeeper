@@ -27,6 +27,8 @@ import HallkeeperCore
     private final class Hand {
         var events: [PhoneEvent] = []
         var isPlaying = false
+        /// Its phone was removed, so nothing it still wanted to do happens.
+        var isOver = false
         /// Where the finger is, while it is down.
         var finger: (x: Double, y: Double)?
         var landscape: Bool?
@@ -242,6 +244,7 @@ import HallkeeperCore
             let wait = shift.map { event.at + $0 - now() } ?? 0
             if wait > 1 { try? await Task.sleep(for: .milliseconds(min(wait, 500)), tolerance: .zero) }
             else { shift = now() - event.at }
+            if hand.isOver { return }
             feed.lastUsed = .now
             switch event.kind {
             case .down, .move, .up:
@@ -258,6 +261,7 @@ import HallkeeperCore
             case .text, .key:
                 let presses = event.kind == .key ? [Keys.named[event.text ?? ""]].compactMap { $0 } : (event.text ?? "").prefix(1000).compactMap(Keys.presses)
                 for press in presses {
+                    if hand.isOver { return }
                     feed.lastUsed = .now
                     if press.shift { pass(.key(0xE1, down: true)) }
                     pass(.key(press.usage, down: true))
@@ -292,10 +296,10 @@ import HallkeeperCore
         for (id, feed) in feeds where !hall.row(id).isRunning || .now - feed.lastUsed > .seconds(5) { feed.screen.close(); feeds[id] = nil; hands = hands.filter { !$0.key.hasSuffix(id) } }
     }
     func forget(_ device: String) {
-        for (key, hand) in hands where key.hasPrefix(device) { letGo(hand, String(key.dropFirst(36))); hands[key] = nil }
+        for (key, hand) in hands where key.hasPrefix(device) { hand.isOver = true; letGo(hand, String(key.dropFirst(36))); hands[key] = nil }
     }
     func close() {
-        for (key, hand) in hands { letGo(hand, String(key.dropFirst(36))) }
+        for (key, hand) in hands { hand.isOver = true; letGo(hand, String(key.dropFirst(36))) }
         for feed in feeds.values { feed.screen.close() }
         hands = [:]; feeds = [:]
     }

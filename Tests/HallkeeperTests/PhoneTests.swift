@@ -254,6 +254,19 @@ struct Device: Sendable {
         XCTAssertEqual(scene.hall.record.last?.text, "You removed iPhone.")
     }
 
+    func testRemovingADeviceStopsWhatItWasTyping() async throws {
+        let device = try await paired(), id = scene.id("A")
+        _ = await device.act("start", ["id": id])
+        _ = await device.act("input", ["id": id, "events": [["kind": "text", "text": String(repeating: "a", count: 200), "at": 0]]])
+        await eventually("typing") { inputs("A").count > 10 }
+        phones.remove(phones.devices[0].id)
+        await settle(0.05)
+        let count = inputs("A").count
+        await settle(0.5)
+        XCTAssertEqual(inputs("A").count, count); XCTAssertLessThan(count, 100)
+        XCTAssertEqual(inputs("A").last, .key(0x04, down: false), "no key stays down")
+    }
+
     // MARK: What a paired device can do
 
     func testTheSameRulesAsOnTheMac() async throws {

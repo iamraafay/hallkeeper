@@ -2,7 +2,7 @@
 
 A Mac menu bar app for iOS simulators. See and control them from your Mac or your phone, and make AI agents take turns with them instead of fighting over them.
 
-**Version 1 is being built, one step at a time.** What works today is the Mac part: the menu, the list and the live screens. Agents' turns, the phone page and crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
+**Version 1 is being built, one step at a time.** What works today is the menu, the list and the live screens on the Mac, and the same on an iPhone or iPad. Agents' turns and crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
 
 It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://github.com/freddi-kit/xq). It isn't a fork of either.
 
@@ -12,9 +12,24 @@ It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://
 - **Live screens:** click one to see its screen. On yours you can tap, swipe, type on the Mac's keyboard, press Home, rotate and take a screenshot, which is saved to the Desktop.
 - **Start and Done:** start a free one and it's yours. Done shuts it down. So do 15 minutes without input.
 - **History:** what happened, newest first.
-- **Settings:** choose which simulators are on the list, and keep one for a project's CI.
+- **Settings:** choose which simulators are on the list, keep one for a project's CI, and pair phones and iPads.
+- **Move to Front:** put anyone who waits in line first. Until agents take turns, only made-up ones wait.
 
 The list starts empty. Add simulators in Settings. Hallkeeper never creates, erases or deletes one.
+
+## On an iPhone or iPad
+
+Hallkeeper serves a web page for Safari, with the same simulators, live screens, controls and line. It is off until you turn it on, and it works only through [Tailscale](https://tailscale.com), at home too.
+
+1. Install Tailscale on the Mac and the phone, and connect both to the same account. Hallkeeper only looks whether it is on. It never installs, opens or changes it.
+2. In Hallkeeper's Settings, under Phones and iPads, turn on "Let paired devices see and control simulators". The first time, macOS may ask whether Hallkeeper may accept incoming connections. Choose Allow.
+3. Press Pair a Device and scan the code with the phone's Camera. Each code works once, for 5 minutes.
+
+Remove a device in the same place. It loses access at once.
+
+The page is at port 4255 of the Mac's Tailscale address, and nowhere else. Other addresses of the Mac don't answer. Devices on your Tailscale network that aren't paired see only how to pair.
+
+If the Mac goes quiet, the page says so within 10 seconds, takes no taps, and comes back by itself.
 
 ## Build and run
 
@@ -35,13 +50,19 @@ scripts/check.sh
 
 This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
 
-One more test needs a real simulator, so it only runs when you name one. It must be shut down and free to use. The test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
+Two more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
 
 ```bash
 HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealSimulator
 ```
 
-Add `HALLKEEPER_WAIT=130` to do everything again 130 seconds after each start.
+The second does the same from the phone page, and prints how long each tap takes to show there. Then the simulator is the phone: its own Safari pairs, and a finger on its glass controls a made-up simulator.
+
+```bash
+HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealPhonePage
+```
+
+For the first, add `HALLKEEPER_WAIT=130` to do everything again 130 seconds after each start.
 
 Set `HALLKEEPER_PICTURES=<folder>` to keep pictures of the windows from either kind of test.
 
@@ -61,6 +82,8 @@ open "build/Hallkeeper Test.app" --args --sample "$PWD/sample.json" --clock "$PW
 | `--data <folder>` | Keeps the app's list and history there |
 | `--screenshots <folder>` | Saves screenshots there instead of the Desktop |
 | `--only <IDs>` | Sees only these real simulators, separated by commas |
+| `--phone here` | Serves the phone page to this Mac only, without Tailscale. `off` and `missing` show what Settings says then |
+| `--pairing-link <file>` | Writes what the code on the screen says to the file, for a test that can't scan |
 | `--behind` | Never comes to the front by itself, so it doesn't take the keyboard from whoever is using the Mac |
 
 A sample file. Every part except a simulator's `name`, and a turn's `role` and `project`, is optional:
@@ -100,4 +123,5 @@ A clock file. Every part is optional:
 
 - `HallkeeperCore` holds the rules. `Hall` is the only place that knows who has which simulator, and all input to a simulator goes through it.
 - `HallkeeperSimulators` and `XcodeBridge` reach real simulators. Starting and shutting down use Apple's `simctl`. The picture and input use private parts of Xcode, so a new Xcode can break them. Input goes to the same service inside the simulator that Xcode's Device Hub uses, and the service confirms each tap and key. What it doesn't confirm isn't counted as input, and the window says so.
+- `HallkeeperPhone` is the web server, the pairing and the page. It has no rules of its own: it asks `Hall`, like the panel does. The page is plain HTML, CSS and JavaScript, built into the app.
 - `HallkeeperUI` is the panel and the live windows.
