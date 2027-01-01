@@ -252,7 +252,7 @@ async function watch() {
 function place() {
   const room = visualViewport
   document.documentElement.style.setProperty('--room', `${room.height}px`)
-  if (document.body.classList.contains('typing') && !$('app').classList.contains('beside')) scrollTo(0, 0)
+  if (document.body.classList.contains('typing') && (scrollY || room.offsetTop)) scrollTo(0, 0)
   const box = $('screen'), stage = $('stage')
   if (!picture || !box.width) return
   const scale = Math.min(stage.clientWidth / box.width, stage.clientHeight / box.height)
@@ -260,6 +260,7 @@ function place() {
   Object.assign(box.style, { width: `${width}px`, height: `${height}px` })
 }
 visualViewport.addEventListener('resize', place)
+visualViewport.addEventListener('scroll', place) // Safari moves the page to show the field, which would hide the screen.
 new ResizeObserver(place).observe($('stage'))
 addEventListener('resize', () => { draw(); place() })
 

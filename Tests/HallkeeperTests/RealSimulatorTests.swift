@@ -167,6 +167,7 @@ import XCTest
         await web.press("Rotate")
         await eventually("turned", seconds: 10) { (await web.run("picture.turns % 2")) as? Int == 1 && (page.all("size").last.map { $0[0] > $0[1] } ?? false) }
         await settle(1.5)
+        await web.picture("real-page-turned")
         await web.finger("down", 0.3, 0.6); await settle(0.05); await web.finger("up", 0.3, 0.6)
         await eventually("a turned tap", seconds: 10) { page.all("end").count >= 1 }
         XCTAssertEqual(page.all("start").first?[0] ?? 0, 0.3, accuracy: 0.03)
@@ -244,6 +245,7 @@ import XCTest
             await settle(1)
             picture("real-safari-typing")
             XCTAssertNotNil(find("Type on the simulator"), "the field stays above the keyboard")
+            XCTAssertNotNil(find("Yours"), "the whole screen stays in sight")
             for usage in [UInt32(0x0B), 0x0C, 0x2A] { hall.send(.key(usage, down: true), to: id, through: screen); await settle(0.05); hall.send(.key(usage, down: false), to: id, through: screen); await settle(0.1) }
             await eventually("typing", seconds: 10) { inputs(name).suffix(2) == [.key(0x2A, down: true), .key(0x2A, down: false)] }
             XCTAssertTrue(inputs(name).contains(.key(0x0B, down: true)) && inputs(name).contains(.key(0x0C, down: true)), "\(inputs(name).suffix(8))")
@@ -408,6 +410,7 @@ import XCTest
     const say = m => line = line.then(() => fetch('/e/' + encodeURIComponent(m))).then(r => r.text()).catch(() => '')
     const place = e => { const c = e.changedTouches[0], wide = innerWidth > innerHeight, a = Math.max(screen.width, screen.height), b = Math.min(screen.width, screen.height)
       return (c.clientX / innerWidth).toFixed(3) + ' ' + (c.clientY / (wide ? b : a)).toFixed(3) }
+    addEventListener('orientationchange', () => document.activeElement.blur()) // Its keyboard would cover the page.
     addEventListener('touchstart', e => say('start ' + place(e)))
     addEventListener('touchmove', e => say('move ' + place(e)))
     addEventListener('touchend', e => say('end ' + place(e)).then(c => { document.documentElement.style.background = document.body.style.background = c; requestAnimationFrame(() => say('painted')) }))
