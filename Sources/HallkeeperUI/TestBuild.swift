@@ -2,6 +2,7 @@
 #if TEST_BUILD
 import AppKit
 import HallkeeperCore
+import HallkeeperPhone
 import IOSurface
 
 /// Options for a test build. See "Test builds" in the README.
@@ -12,6 +13,9 @@ public struct TestOptions {
     public var screenshots: URL?
     public var only: Set<String>?
     public var behind = false
+    /// Instead of this Mac's Tailscale: only this Mac itself, or Tailscale that is off or missing.
+    public var phone: Tailscale?
+    public var link: URL?
 
     public init(_ arguments: [String]) {
         func value(_ name: String) -> String? {
@@ -22,6 +26,8 @@ public struct TestOptions {
         clock = value("--clock").map { URL(fileURLWithPath: $0) }
         data = value("--data").map { URL(fileURLWithPath: $0) }
         screenshots = value("--screenshots").map { URL(fileURLWithPath: $0) }
+        phone = ["here": .on(address: "127.0.0.1", interface: "lo0"), "off": .off, "missing": .missing][value("--phone") ?? ""]
+        link = value("--pairing-link").map { URL(fileURLWithPath: $0) }
         behind = arguments.contains("--behind")
         only = value("--only").map { Set($0.uppercased().split(separator: ",").map(String.init)) }
     }

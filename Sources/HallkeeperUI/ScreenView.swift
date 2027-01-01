@@ -74,13 +74,8 @@ final class ScreenView: NSView {
     /// From a place in this view to 0...1 across the simulator's own upright screen.
     func devicePoint(_ place: CGPoint) -> CGPoint {
         let frame = pictureFrame
-        let x = min(max((place.x - frame.minX) / frame.width, 0), 1), y = min(max((place.y - frame.minY) / frame.height, 0), 1)
-        switch turns {
-        case 1: return CGPoint(x: y, y: 1 - x)
-        case 2: return CGPoint(x: 1 - x, y: 1 - y)
-        case 3: return CGPoint(x: 1 - y, y: x)
-        default: return CGPoint(x: x, y: y)
-        }
+        let point = HallkeeperCore.devicePoint(x: (place.x - frame.minX) / frame.width, y: (place.y - frame.minY) / frame.height, quarterTurns: turns)
+        return CGPoint(x: point.x, y: point.y)
     }
 
     private func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint) {

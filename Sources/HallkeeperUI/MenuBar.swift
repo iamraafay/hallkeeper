@@ -1,5 +1,6 @@
 import AppKit
 import HallkeeperCore
+import HallkeeperPhone
 import SwiftUI
 
 /// Test builds can stay behind other apps, so a test doesn't take the keyboard from whoever is using the Mac.
@@ -14,9 +15,9 @@ import SwiftUI
     let panel: PanelModel
     public let windows: LiveWindows
 
-    public init(hall: Hall, screenshotFolder: URL) {
+    public init(hall: Hall, phones: Phones, screenshotFolder: URL) {
         self.hall = hall
-        panel = PanelModel(hall: hall)
+        panel = PanelModel(hall: hall, phones: phones)
         windows = LiveWindows(hall: hall, screenshotFolder: screenshotFolder)
         super.init()
         let view = PanelView(model: panel, openWindow: { [weak self] id, start in

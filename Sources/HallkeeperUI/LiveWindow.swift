@@ -1,8 +1,6 @@
 import AppKit
-import CoreImage
 import HallkeeperCore
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// What one live window knows, apart from who has the simulator: that is `Hall`'s.
 @MainActor @Observable final class LiveModel {
@@ -100,51 +98,10 @@ import UniformTypeIdentifiers
 
     func screenshot() {
         note = nil
-        guard hall.canControl(id), let image = screen?.uprightImage() else { return }
-        let time = hall.clock.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) at \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-        let base = "\(hall.name(of: id)) \(time)".replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        var file = screenshotFolder.appendingPathComponent("\(base).png"), copy = 2
-        while FileManager.default.fileExists(atPath: file.path) {
-            file = screenshotFolder.appendingPathComponent("\(base) (\(copy)).png"); copy += 1
-        }
-        guard let target = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            note = "Couldn’t save the screenshot to the Desktop."; return
-        }
-        CGImageDestinationAddImage(target, image, nil)
-        note = CGImageDestinationFinalize(target) ? "Saved to the Desktop." : "Couldn’t save the screenshot to the Desktop."
-    }
-
-    /// The one sentence that says whose it is.
-    var sentence: String {
-        let row = hall.row(id)
-        switch row.status {
-        case .yours:
-            if row.isBusy { return hall.simulator(id)?.state == .running ? "Shutting down." : "Starting. This one is yours." }
-            return row.isRunning ? "This one is yours. It shuts down after 15 minutes without input."
-                : "This one is yours, but it was shut down some other way. Start it again, or press Done to free it."
-        case .inUse:
-            return row.isRunning ? "You are watching. Nothing you tap here reaches the agent." : "An agent has it, but it is shut down right now."
-        case .outside: return "You are watching. It was started some other way, so you can’t control it."
-        case .freeForCI(let project): return "It is shut down and kept for \(project)’s CI."
-        case .free: return "It is shut down and free."
-        }
+        guard let screen else { return }
+        do { try hall.saveScreenshot(of: id, from: screen, in: screenshotFolder); note = "Saved to the Desktop." } catch { note = error.localizedDescription }
     }
 }
-
-extension ScreenConnection {
-    func uprightImage(maxHeight: CGFloat? = nil) -> CGImage? {
-        guard let surface else { return nil }
-        let upright: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
-        // The picture doesn't say which colors it uses, and a guess makes them slightly wrong.
-        var image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self), options: [.colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!]).oriented(upright[quarterTurns])
-        if let maxHeight, image.extent.height > maxHeight {
-            let scale = maxHeight / image.extent.height
-            image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        }
-        return sharedImageContext.createCGImage(image, from: image.extent)
-    }
-}
-private let sharedImageContext = CIContext()
 
 struct ScreenArea: NSViewRepresentable {
     let model: LiveModel
@@ -176,7 +133,7 @@ struct LiveWindowView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Text(model.sentence).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(model.hall.sentence(for: model.id)).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if let note = model.hall.inputProblems[model.id] ?? model.note { Text(note).font(.callout).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             buttons(row)

@@ -18,9 +18,11 @@ let package = Package(
         .target(name: "XcodeBridge"),
         // Real simulators: list, start, shut down, live screen and input.
         .target(name: "HallkeeperSimulators", dependencies: ["HallkeeperCore", "XcodeBridge"], swiftSettings: settings),
+        // The page for iPhone and iPad: the web server, pairing, and who may ask for what.
+        .target(name: "HallkeeperPhone", dependencies: ["HallkeeperCore"], resources: [.embedInCode("Page")], swiftSettings: settings),
         // The menu bar panel and the live windows.
-        .target(name: "HallkeeperUI", dependencies: ["HallkeeperCore", "XcodeBridge"], swiftSettings: settings),
-        .executableTarget(name: "Hallkeeper", dependencies: ["HallkeeperCore", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
-        .testTarget(name: "HallkeeperTests", dependencies: ["HallkeeperCore", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
+        .target(name: "HallkeeperUI", dependencies: ["HallkeeperCore", "HallkeeperPhone", "XcodeBridge"], swiftSettings: settings),
+        .executableTarget(name: "Hallkeeper", dependencies: ["HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
+        .testTarget(name: "HallkeeperTests", dependencies: ["HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
     ]
 )

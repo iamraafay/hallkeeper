@@ -101,6 +101,22 @@ import Observation
         request.simulators.isEmpty ? "Needs no simulator" : "Needs " + Self.join(request.simulators.map(name(of:)))
     }
 
+    /// The one sentence that says whose it is.
+    public func sentence(for id: String) -> String {
+        let row = row(id)
+        switch row.status {
+        case .yours:
+            if row.isBusy { return simulator(id)?.state == .running ? "Shutting down." : "Starting. This one is yours." }
+            return row.isRunning ? "This one is yours. It shuts down after 15 minutes without input."
+                : "This one is yours, but it was shut down some other way. Start it again, or press Done to free it."
+        case .inUse:
+            return row.isRunning ? "You are watching. Nothing you tap here reaches the agent." : "An agent has it, but it is shut down right now."
+        case .outside: return "You are watching. It was started some other way, so you can’t control it."
+        case .freeForCI(let project): return "It is shut down and kept for \(project)’s CI."
+        case .free: return "It is shut down and free."
+        }
+    }
+
     public func simulator(_ id: String) -> Simulator? { simulators.first { $0.id == id } }
     public func listed(_ id: String) -> ListedSimulator? { state.list.first { $0.id == id } }
     public func name(of id: String) -> String { listed(id)?.name ?? simulator(id)?.name ?? "A deleted simulator" }
@@ -212,6 +228,17 @@ import Observation
         case .done: log("finished", "You finished with \(name).", [name])
         case .idle: log("finished", "\(name) was shut down after 15 minutes without input.", [name])
         }
+        changed()
+    }
+
+    // MARK: The line
+
+    /// Ahead of everyone. The latest move goes first.
+    public func moveToFront(_ id: String) {
+        guard let index = state.waiting.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let request = state.waiting.remove(at: index)
+        state.waiting.insert(request, at: 0)
+        log("moved", "You moved \(request.agent.title) to the front of the line.", request.simulators.map(name(of:)), agent: request.agent)
         changed()
     }
 
@@ -374,6 +401,8 @@ import Observation
     private func save() {
         do { try storage.save(state) } catch { notice = "Couldn’t save. \(error.localizedDescription)" }
     }
+    /// Keeps something in the record that isn't about one simulator, such as pairing a phone.
+    public func note(_ kind: String, _ text: String) { log(kind, text) }
     private func log(_ kind: String, _ text: String, _ simulators: [String] = [], agent: Agent? = nil) {
         let event = Event(time: clock.now, kind: kind, text: text, agent: agent, simulators: simulators)
         record.append(event)

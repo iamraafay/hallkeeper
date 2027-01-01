@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import HallkeeperCore
+@testable import HallkeeperPhone
 @testable import HallkeeperUI
 
 final class FakeClock: HallClock, @unchecked Sendable {
@@ -42,6 +43,11 @@ final class FakeClock: HallClock, @unchecked Sendable {
         try Data(json.utf8).write(to: file)
         try Sample(file: file).load(into: hall)
     }
+    /// What the phone page thinks of this Mac's Tailscale.
+    var tailscale = Tailscale.on(address: "127.0.0.1", interface: "lo0")
+    lazy var phones = openPhones()
+    func openPhones() -> Phones { Phones(hall: hall, folder: folder, screenshotFolder: folder, port: 0) { [weak self] in self?.tailscale ?? .off } }
+
     /// The app closing and opening again.
     func reopen() throws -> Hall { try Hall(host: host, clock: clock, storage: Storage(folder: folder)) }
     func id(_ name: String) -> String { "sample-\(name)-\(name == "Y" ? "iOS 26.4" : "iOS 27.2")" }
