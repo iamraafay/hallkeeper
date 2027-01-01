@@ -22,7 +22,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2 is being built |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 3 is next |
 
 ## Ideas
 
@@ -45,6 +45,7 @@ Newest first. Include ideas that were turned down, and why. Include process rule
 
 | Date | Decision | Why |
 |---|---|---|
+| 2027-01-01 | Step 2 is merged | QA passed it, and Raafay approved it |
 | 2026-12-31 | Build version 1, one pull request for each step | The trial's live screen, control and crash setting worked |
 | 2026-12-31 | The repository is public | Raafay is building in public |
 | 2026-12-31 | Checks are designed so Raafay doesn't have to be at the Mac | The app exists so Raafay can be away from it |
