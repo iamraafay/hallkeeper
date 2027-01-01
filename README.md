@@ -2,6 +2,98 @@
 
 A Mac menu bar app for iOS simulators. See and control them from your Mac or your phone, and make AI agents take turns with them instead of fighting over them.
 
-**Nothing is built yet.** The [version 1 story](process/stories/001-version-1.md) says what the first version will do. [Ideas](process/IDEAS.md) shows where everything stands.
+**Version 1 is being built, one step at a time.** What works today is the Mac part: the menu, the list and the live screens. Agents' turns, the phone page and crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
 
 It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://github.com/freddi-kit/xq). It isn't a fork of either.
+
+## What works today
+
+- **Now:** every simulator on the list, whether it is free, yours or started some other way, and how many turns are running.
+- **Live screens:** click one to see its screen. On yours you can tap, swipe, type on the Mac's keyboard, press Home, rotate and take a screenshot, which is saved to the Desktop.
+- **Start and Done:** start a free one and it's yours. Done shuts it down. So do 15 minutes without input.
+- **History:** what happened, newest first.
+- **Settings:** choose which simulators are on the list, and keep one for a project's CI.
+
+The list starts empty. Add simulators in Settings. Hallkeeper never creates, erases or deletes one.
+
+## Build and run
+
+You need macOS 27 or later and Xcode. It was made and tested with Xcode 27.2. There are no third-party packages.
+
+```bash
+scripts/build.sh
+open build/Hallkeeper.app
+```
+
+Look for the key in the menu bar. To quit, use the button at the bottom of Settings, which also shows the version and commit.
+
+## Test
+
+```bash
+scripts/check.sh
+```
+
+This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
+
+One more test needs a real simulator, so it only runs when you name one. It must be shut down and free to use. The test starts it, uses Apple's own apps on it, and shuts it down again.
+
+```bash
+HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealSimulator
+```
+
+Set `HALLKEEPER_PICTURES=<folder>` to keep pictures of the windows from either kind of test.
+
+## Test builds
+
+A test build can show made-up simulators and turns, and use a clock you control. It has its own name, settings and history, so it never mixes with the real one.
+
+```bash
+scripts/build.sh --test-build
+open "build/Hallkeeper Test.app" --args --sample "$PWD/sample.json" --clock "$PWD/clock.json"
+```
+
+| Option | What it does |
+| --- | --- |
+| `--sample <file>` | Shows the simulators, turns, waiting requests and history in the file. Saving the file loads it again. Nothing reaches Xcode. Leave `simulators` out of the file to put made-up turns on the Mac's real simulators instead |
+| `--clock <file>` | Sets the time from the file, as soon as it is saved |
+| `--data <folder>` | Keeps the app's list and history there |
+| `--screenshots <folder>` | Saves screenshots there instead of the Desktop |
+| `--only <IDs>` | Sees only these real simulators, separated by commas |
+
+A sample file. Every part except a simulator's `name`, and a turn's `role` and `project`, is optional:
+
+```json
+{
+  "simulators": [
+    {"name": "Phone 1", "system": "iOS 27.2"},
+    {"name": "Phone 2", "state": "running", "yours": true},
+    {"name": "Phone 3", "state": "running"},
+    {"name": "Phone 4", "ciProject": "Notes"},
+    {"name": "Phone 5", "state": "running", "listed": false},
+    {"name": "Phone 6", "fails": "Starting it fails with this reason."},
+    {"name": "Phone 7", "deleted": true}
+  ],
+  "turns": [
+    {"role": "qa", "project": "Notes", "story": "004", "simulators": ["Phone 3"], "minutesLeft": 41},
+    {"role": "builder", "project": "Notes", "minutesLeft": 20}
+  ],
+  "waiting": [{"role": "ci", "project": "Notes", "simulators": ["Phone 4"]}],
+  "events": [{"minutesAgo": 5, "text": "Something that happened."}]
+}
+```
+
+`state` is `shutDown`, `starting`, `running` or `shuttingDown`. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
+
+A clock file. Every part is optional:
+
+```json
+{"now": "2027-01-04T09:00:00Z", "advance": 900, "asleep": 3600, "restart": "b"}
+```
+
+`now` is the time the app opened at. `advance` adds seconds that pass while the Mac is awake, and `asleep` adds seconds that pass while it sleeps. Changing `restart` looks like the Mac was restarted, the next time the app opens.
+
+## How it is put together
+
+- `HallkeeperCore` holds the rules. `Hall` is the only place that knows who has which simulator, and all input to a simulator goes through it.
+- `HallkeeperSimulators` and `XcodeBridge` reach real simulators. Starting and shutting down use Apple's `simctl`. The picture and input use private parts of Xcode, so a new Xcode can break them.
+- `HallkeeperUI` is the panel and the live windows.
