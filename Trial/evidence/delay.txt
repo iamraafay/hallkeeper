@@ -1,0 +1,11 @@
+Two runs, iPhone 18 Pro simulator, iOS 27.2, Xcode 27.2, macOS 27.2.1, M1 Max, Apple's Simulator app closed.
+
+Run 1 (200 window samples)
+  arrived in the app: 502 samples, lowest 18 ms, middle 24 ms, 95% under 30 ms, highest 53 ms
+  on screen in the window (includes taking the picture): 200 samples, lowest 8 ms, middle 26 ms, 95% under 36 ms, highest 48 ms
+  frames 501, middle gap 16.7 ms, unreadable pictures 0
+
+Run 2 (300 window samples)
+  arrived in the app: 727 samples, lowest 14 ms, middle 24 ms, 95% under 30 ms, highest 37 ms
+  on screen in the window (includes taking the picture): 300 samples, lowest 12 ms, middle 26 ms, 95% under 36 ms, highest 54 ms
+  frames 726, middle gap 16.8 ms, unreadable pictures 0

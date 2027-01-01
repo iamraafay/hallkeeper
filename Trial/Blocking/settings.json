@@ -1,0 +1,12 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|Monitor|mcp__Claude_Code_iOS_Simulator__.*|mcp__computer-use__.*|mcp__xcode__.*|mcp__terminal__.*)$",
+        "hooks": [
+          { "type": "command", "command": "\"${CLAUDE_PROJECT_DIR}/.claude/hooks/need-turn.py\"", "timeout": 10, "onFailure": "block" }
+        ]
+      }
+    ]
+  }
+}

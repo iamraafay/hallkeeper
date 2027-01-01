@@ -1,0 +1,16 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Clock</title><style>html,body{margin:0;background:#888;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas></canvas><script>
+// The time in milliseconds, low 20 bits, as black and white columns; the opposite below.
+const c = document.querySelector("canvas"), g = c.getContext("2d"); c.width = 400; c.height = 800;
+function draw() {
+  const t = Date.now() & 0xFFFFF;
+  for (let i = 0; i < 20; i++) {
+    const on = t >> (19 - i) & 1;
+    g.fillStyle = on ? "#fff" : "#000"; g.fillRect(i * 20, 0, 20, 400);
+    g.fillStyle = on ? "#000" : "#fff"; g.fillRect(i * 20, 400, 20, 400);
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+</script>

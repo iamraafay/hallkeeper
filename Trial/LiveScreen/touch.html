@@ -1,0 +1,12 @@
+<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Touch</title><style>body{margin:0;height:100vh;font:600 22px -apple-system;background:#eef}
+p{position:fixed;top:40%;width:100%;text-align:center}i{position:fixed;pointer-events:none;width:30px;height:30px;margin:-15px;border-radius:50%;background:#e33}</style>
+<input placeholder="Type here" style="position:fixed;top:20%;left:30%;width:40%;font:inherit"><p>No taps yet</p><script>
+// Puts a red dot where a tap lands, to check that taps are in the right place after rotating.
+let n = 0;
+addEventListener("pointerdown", e => {
+  const dot = document.body.appendChild(document.createElement("i"));
+  dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px";
+  document.querySelector("p").textContent = `Tap ${++n}`;
+});
+</script>

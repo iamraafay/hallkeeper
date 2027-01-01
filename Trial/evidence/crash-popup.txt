@@ -1,0 +1,10 @@
+macOS 27.2.1. CrashTest.app crashes on purpose; each row is one fresh crash, watched for 12 seconds.
+
+DialogType    pop-up window          crash report written
+not set       yes                    yes
+none          yes, within 3 s        yes, within 2 s
+server        yes, within 2 s        yes, within 2 s
+not set       yes, within 2 s        yes, within 2 s     (after restoring)
+
+The same ReportCrash process handled the crashes. It had been running for 4 days,
+since before the setting was changed. It was not restarted.

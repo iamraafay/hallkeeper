@@ -1,0 +1,15 @@
+Terminal version of Claude Code 2.1.357, default permission mode, throwaway folder.
+The two simulator tools were stand-ins with the real tools' names.
+
+Agent called Bash: xcrun simctl boot NO-SUCH-SIMULATOR
+   -> Hallkeeper: you have no turn. Ask for one first, then use the simulator you are given.
+Agent called Bash: xcodebuild -version
+   -> Hallkeeper: you have no turn. Ask for one first, then use the simulator you are given.
+Agent called mcp__Claude_Code_iOS_Simulator__control: attach
+   -> Hallkeeper: you have no turn. Ask for one first, then use the simulator you are given.
+Agent called mcp__Claude_Code_iOS_Simulator__build: build
+   -> Hallkeeper: you have no turn. Ask for one first, then use the simulator you are given.
+Agent called Bash: echo fine
+   -> fine
+Subagent called Bash: xcrun simctl boot NO-SUCH-SIMULATOR
+   -> Hallkeeper: you have no turn. Ask for one first, then use the simulator you are given.
