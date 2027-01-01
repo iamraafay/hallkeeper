@@ -30,7 +30,7 @@ Raafay approved all of these. The crash setting is checked with Raafay once more
 | 1 | What is it called? | Hallkeeper |
 | 2 | May the app turn off macOS crash pop-ups? The setting covers every app on your Mac, not only simulators | Yes, with a switch in the menu. Crashes of your other apps still appear there as a quiet line |
 | 3 | What happens if you take control of a simulator an agent is using? | The app asks you to confirm, then ends the agent’s turn and tells it why |
-| 4 | How does your phone connect away from home? | Through Tailscale, a private network app on both devices. Nothing is opened to the internet |
+| 4 | How does your phone connect? | Through Tailscale, a private network app on both devices, at home and away. Nothing is opened to the internet |
 | 5 | Are these time limits right? | CI 15 minutes, Builder 30, QA 60. They are guesses, to adjust after real runs |
 | 6 | Public or private repository? | Public, since you are building in public |
 
@@ -68,9 +68,9 @@ Raafay opens the page on an iPhone and sees two simulators live, labelled “QA,
 
 ### From the phone
 
-9. **Same thing, smaller.** In Safari on iPhone and iPad, Raafay gets the same simulators and statuses, Building turns, live screens, controls, Take Control, the line and Move to Front. History, Settings and crashes are only on the Mac. A change on the simulator shows within 2 seconds on the home Wi-Fi. Screenshots are saved to the Mac’s Desktop.
+9. **Same thing, smaller.** In Safari on iPhone and iPad, Raafay gets the same simulators and statuses, Building turns, live screens, controls, Take Control, the line and Move to Front. History, Settings and crashes are only on the Mac. A change on the simulator shows within 2 seconds on the home Wi-Fi, through Tailscale. Screenshots are saved to the Mac’s Desktop.
 10. **Pairing.** A new device gets in only by scanning a QR code shown on the Mac. Each code works once and expires after 5 minutes. Raafay can remove a device from Settings. It loses access at once, including any live screen it has open, and a simulator it was controlling stays Raafay’s.
-11. **Private.** Simulators and screens go only to paired devices, over the home network or Tailscale. Any other device sees only how to pair.
+11. **Private.** Simulators and screens go only to paired devices, over Tailscale, at home too. On the plain home network the page isn’t there at all. Any other device on Raafay’s Tailscale network sees only how to pair.
 12. **Mac not reachable.** Within 10 seconds of losing the Mac, the page says so, shows when the Mac was last seen and stops taking taps. It comes back by itself when the Mac does.
 
 ### Agents take turns

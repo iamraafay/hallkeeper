@@ -44,6 +44,7 @@ Newest first. Include ideas that were turned down, and why. Include process rule
 
 | Date | Decision | Why |
 |---|---|---|
+| 2027-01-01 | The phone page works only through Tailscale, even at home | On plain Wi-Fi, someone with the right tools could watch the screens and control the simulators |
 | 2027-01-01 | Accept that an agent in the Claude desktop app may slip past the line | Blocking there is untested. The other way would probably turn off Claude's own simulator panel for Raafay |
 | 2027-01-01 | Step 2 is merged | QA passed it, and Raafay approved it |
 | 2026-12-31 | Build version 1, one pull request for each step | The trial's live screen, control and crash setting worked |
