@@ -186,6 +186,7 @@ import XCTest
     private func asAPhone(_ id: String, _ hall: Hall, _ web: Browser) async {
         do {
             let scene = try await Scene()
+            scene.port = 47_255
             scene.phones.turn(on: true)
             defer { scene.phones.turn(on: false) }
             let screen = try await hall.host.connect(to: id)
@@ -249,6 +250,34 @@ import XCTest
             for usage in [UInt32(0x0B), 0x0C, 0x2A] { hall.send(.key(usage, down: true), to: id, through: screen); await settle(0.05); hall.send(.key(usage, down: false), to: id, through: screen); await settle(0.1) }
             await eventually("typing", seconds: 10) { inputs(name).suffix(2) == [.key(0x2A, down: true), .key(0x2A, down: false)] }
             XCTAssertTrue(inputs(name).contains(.key(0x0B, down: true)) && inputs(name).contains(.key(0x0C, down: true)), "\(inputs(name).suffix(8))")
+            func sees(_ words: String, seconds: Double = 10) async {
+                let began = Date()
+                while find(words) == nil { guard Date().timeIntervalSince(began) < seconds else { return XCTFail("No “\(words)” on the glass. There is: \(read().map(\.0))") }; await settle(0.2) }
+                print("“\(words)” on the glass after \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+            }
+            await tap("Close")
+
+            // The Mac goes away and comes back. Nothing tapped meanwhile arrives.
+            let before = inputs(name).count
+            scene.phones.turn(on: false)
+            await sees("reachable")
+            picture("real-safari-lost")
+            await touch([middle]); await settle(1)
+            scene.phones.turn(on: true)
+            await sees("Yours")
+            await settle(1)
+            XCTAssertEqual(inputs(name).count, before); XCTAssertEqual(scene.status(name), .yours)
+
+            // 15 minutes, which start over with each input from the phone.
+            scene.clock.pass(minutes: 14); await scene.hall.refresh()
+            await tap("Home")
+            await eventually("home") { inputs(name).count == before + 1 }
+            scene.clock.pass(minutes: 14); await scene.hall.refresh()
+            XCTAssertEqual(scene.status(name), .yours)
+            scene.clock.pass(minutes: 1.1); await scene.hall.refresh()
+            await eventually("15 minutes") { scene.status(name) == .free }
+            await sees("Shut down")
+            picture("real-safari-after-15")
             scene.phones.remove(scene.phones.devices[0].id)
             await settle(2)
             picture("real-safari-removed")

@@ -55,6 +55,7 @@ struct PanelView: View {
     /// Opens the live window, and starts the simulator first if asked to.
     let openWindow: (String, Bool) -> Void
     let quit: () -> Void
+    private var isPairing: Bool { model.section == .settings && model.phones.code != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,6 +79,9 @@ struct PanelView: View {
                 case .settings: SettingsView(hall: model.hall, phones: model.phones, quit: quit)
                 }
             }
+            .accessibilityHidden(isPairing)
+            // Over the list instead of below it, so the whole code is in sight however long the list is.
+            .overlay { if isPairing, let code = model.phones.code { PairingView(code: code) { model.phones.cancelCode() } } }
         }
         .frame(width: model.size.width, height: model.size.height)
         // Solid, so the words stay readable whatever is behind the panel.

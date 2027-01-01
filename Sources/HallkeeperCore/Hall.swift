@@ -265,6 +265,8 @@ import Observation
     /// Ends exactly the turn the question was about. If that turn is over, nobody else's ends.
     public func confirm(_ question: TakeOver) throws {
         let id = question.simulator, name = name(of: id)
+        // Raafay already took it, from the Mac or the phone.
+        if status(of: id) == .yours { return }
         guard case .inUse(let turn) = status(of: id), turn.id == question.turn.id else {
             throw HallError("That turn has already ended, so nothing was changed.")
         }

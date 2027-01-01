@@ -10,8 +10,9 @@ import XCTest
         let setup = WKWebViewConfiguration()
         setup.websiteDataStore = .nonPersistent()
         setup.preferences.inactiveSchedulingPolicy = .none
-        // The page rests while it can't be seen, and macOS calls it hidden while the Mac's display sleeps.
-        setup.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(document, 'hidden', { get: () => window.isHiddenNow ?? false })", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // The page rests while it can't be seen, and macOS calls it hidden while the Mac's display sleeps. It also stops
+        // the screen updates the page waits for. So nothing here proves what is on a screen: RealDelayTests does.
+        setup.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(document, 'hidden', { get: () => window.isHiddenNow ?? false }); window.requestAnimationFrame = done => setTimeout(done, 16)", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         view = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: setup)
         view.customUserAgent = size.width < 700 ? "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X)" : "Mozilla/5.0 (iPad)"
         NSApplication.shared.setActivationPolicy(.accessory)

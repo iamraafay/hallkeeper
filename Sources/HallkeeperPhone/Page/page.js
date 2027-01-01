@@ -150,7 +150,14 @@ let listNote = null
 
 const canControl = () => { const row = mac?.rows.find(row => row.id === chosen); return mode === 'ready' && row?.status === 'yours' && row.isRunning && !row.isBusy }
 
+let asking = null // The turn the open question is about.
+
 function drawOne(row) {
+  if ($('question').open && row.question?.turn !== asking) {
+    // The turn ended, or it was taken over from the Mac. Then the question is answered.
+    $('question').close()
+    note = row.status === 'yours' ? null : 'That turn has already ended, so nothing was changed.'
+  }
   const isYours = row.status === 'yours', can = canControl()
   put($('name'), row.name); put($('status'), words(row)); $('status').className = 'status ' + row.status
   put($('sentence'), row.sentence)
@@ -160,11 +167,12 @@ function drawOne(row) {
     : row.status === 'free' ? ['start'] : row.question ? ['take'] : []
   for (const button of $('buttons').children) {
     button.hidden = !shown.includes(button.dataset.do)
-    button.disabled = row.isBusy || (['home', 'keyboard', 'rotate', 'screenshot'].includes(button.dataset.do) && !(can && picture))
+    button.disabled = row.isBusy || (['home', 'keyboard', 'rotate', 'screenshot'].includes(button.dataset.do) && !(can && picture && !isBehind()))
   }
   if (!can) { letGo(); stopTyping() }
   $('screen').ariaLabel = `Live screen of ${row.name}`
   $('screen').hidden = !row.isRunning || !picture
+  $('behind').hidden = !row.isRunning || !isBehind()
   put($('no-picture'), row.isRunning && picture ? '' : row.isBusy ? (row.detail ?? '') + '…' : row.isRunning ? 'Getting the picture…' : 'Shut down')
   if (!row.isRunning) picture = null
 }
@@ -198,6 +206,7 @@ const answers = {
     const row = mac.rows.find(row => row.id === chosen)
     if (!row?.question) return
     const { turn, title, message } = row.question
+    asking = turn
     put($('question-title'), title); put($('question-text'), message)
     $('question-yes').onclick = async () => { $('question').close(); const id = row.id, problem = await act('take', { id, turn }, 5000); if (chosen === id) note = problem; await refresh() }
     $('question').showModal()
@@ -209,9 +218,30 @@ $('buttons').onclick = event => { const what = event.target.dataset.do; if (what
 
 // Pictures
 
-let picture = null // The newest one: its number, how it is turned, and its corners.
+let picture = null // The one on screen: its number, how it is turned, its corners, and when it was last known to be the newest.
 
-async function read(answer, canvas) {
+/** Too old to tap on. What is under the finger may be somewhere else by now. 2 seconds is the limit, and saying so takes a moment. */
+const isBehind = () => !!picture && Date.now() - picture.asOf > 1500
+let wasBehind = false
+setInterval(() => {
+  const now = mode === 'ready' && !!chosen && isBehind()
+  if (now === wasBehind) return
+  wasBehind = now
+  if (now) letGo()
+  draw()
+}, 100)
+
+/** Smaller pictures, when full ones take too long to get here and onto the screen. */
+const sizes = [[1, 0.7], [0.75, 0.6], [0.5, 0.5], [0.35, 0.4]]
+let size = 1, slow = 0, quick = 0
+function pace(age) {
+  slow = age > 800 ? 3 : age > 400 ? slow + 1 : 0
+  quick = age < 200 ? quick + 1 : 0
+  if (slow >= 3 && size < sizes.length - 1) { size += 1; slow = quick = 0 }
+  if (quick >= 30 && size > 0) { size -= 1; quick = 0 }
+}
+
+async function paint(answer, canvas) {
   const image = await createImageBitmap(await answer.blob())
   const isNew = canvas.width !== image.width || canvas.height !== image.height
   if (isNew) { canvas.width = image.width; canvas.height = image.height }
@@ -221,6 +251,14 @@ async function read(answer, canvas) {
   const got = { number: head('X-Picture'), turns: head('X-Turns'), corner: head('X-Corner') }
   round(canvas, got)
   return got
+}
+/**
+ * Waits until what was painted is really on the screen. Safari only notes down what to paint and lets another process
+ * do it. Without waiting for that one, more and more pictures line up there, and what is seen gets older and older.
+ */
+async function shown(canvases) {
+  for (const canvas of canvases) canvas.getContext('2d').getImageData(0, 0, 1, 1) // Only the finished picture can answer this.
+  for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
 }
 /** Round like the device. The corner is a part of the device's own width, and percentages follow any size. */
 function round(canvas, { turns, corner }) {
@@ -236,12 +274,23 @@ async function watch() {
     const row = mac?.rows.find(row => row.id === id)
     if (mode !== 'ready' || document.hidden || !row?.isRunning) { await sleep(200); continue }
     try {
-      const answer = await ask('frame', { id, width: Math.round(Math.min($('stage').clientWidth * devicePixelRatio, 1400)), after: picture?.number ?? 0, wait: true }, 8000)
-      if (answer.status !== 200) { if (!picture) await sleep(200); continue }
-      const [box, old] = [$('screen'), picture]
-      const next = await read(answer, box)
+      const [part, quality] = sizes[size], width = Math.round(Math.min($('stage').clientWidth * devicePixelRatio, 1400) * part)
+      const asked = Date.now()
+      const answer = await ask('frame', { id, width, quality, after: picture?.number ?? 0, wait: true }, 8000)
       if (me !== watching || chosen !== id) return
-      picture = next
+      // The Mac says how long it held the question. So at this time, its answer was the newest.
+      const waited = answer.headers.get('X-Waited'), asOf = asked + Number(waited)
+      if (answer.status !== 200) {
+        if (picture && waited !== null) picture.asOf = asOf
+        else await sleep(200)
+        continue
+      }
+      const [box, old] = [$('screen'), picture]
+      const next = await paint(answer, box)
+      await shown([box])
+      if (me !== watching || chosen !== id) return
+      picture = { ...next, asOf }
+      pace(Date.now() - asOf)
       if (!old || old.turns !== next.turns) { letGo(); draw() }
       place()
     } catch { await sleep(500) }
@@ -264,22 +313,33 @@ visualViewport.addEventListener('scroll', place) // Safari moves the page to sho
 new ResizeObserver(place).observe($('stage'))
 addEventListener('resize', () => { draw(); place() })
 
-/** The small pictures in the list, one after another. */
+/** The small pictures in the list. The next round begins when this one is on the screen. One that gets too old turns pale. */
 async function watchCards() {
-  const numbers = new Map()
+  const numbers = new Map(), times = new Map()
+  let width = 400
+  setInterval(() => { for (const card of $('running').children) card.firstElementChild.classList.toggle('old', Date.now() - times.get(card.dataset.id) > 1500) }, 100)
   for (;;) {
-    await sleep(500)
+    await sleep(250)
     if (mode !== 'ready' || document.hidden || $('list').hidden) continue
-    for (const card of [...$('running').children]) {
-      const id = card.dataset.id, canvas = card.firstElementChild
-      if (!mac?.rows.find(row => row.id === id)?.isRunning) { if (numbers.delete(id)) canvas.width = canvas.height = 1; continue }
-      if (canvas.width <= 1) numbers.delete(id)
-      try {
-        const answer = await ask('frame', { id, width: 400, after: numbers.get(id) ?? 0 }, 4000)
-        if (answer.status !== 200) continue
-        numbers.set(id, (await read(answer, canvas)).number)
-      } catch { break }
+    const began = Date.now(), cards = [...$('running').children], painted = new Map()
+    // Two at a time. Safari has few connections to one Mac, and taps need one too.
+    const work = async () => {
+      for (let card; (card = cards.shift());) {
+        const id = card.dataset.id, canvas = card.firstElementChild
+        if (!mac?.rows.find(row => row.id === id)?.isRunning) { if (numbers.delete(id)) canvas.width = canvas.height = 1; continue }
+        if (canvas.width <= 1) numbers.delete(id)
+        const asked = Date.now()
+        const answer = await ask('frame', { id, width, after: numbers.get(id) ?? 0 }, 4000)
+        if (answer.status === 200) { numbers.set(id, (await paint(answer, canvas)).number); painted.set(canvas, [id, asked]) }
+        else if (answer.headers.get('X-Waited') !== null) times.set(id, asked)
+      }
     }
+    await Promise.allSettled([work(), work()])
+    await shown(painted.keys())
+    for (const [id, asked] of painted.values()) times.set(id, asked)
+    const took = Date.now() - began
+    if (took > 600) width = Math.max(width * 0.7, 160)
+    else if (took < 250) width = Math.min(width * 1.1, 400)
   }
 }
 
@@ -289,7 +349,8 @@ const queue = []
 let isSending = false
 /** Keeps the order, and sends whatever gathered while the last bunch was on its way. */
 async function send(event) {
-  if (!canControl()) return
+  // A finger must always be able to leave.
+  if (!canControl() || (isBehind() && event.kind !== 'up')) return
   queue.push({ id: chosen, at: performance.now(), ...event })
   if (isSending) return
   isSending = true
@@ -309,7 +370,7 @@ const where = event => {
 }
 const screen_ = $('screen')
 screen_.addEventListener('pointerdown', event => {
-  if (finger !== null || !canControl() || !picture || event.button > 0) return
+  if (finger !== null || !canControl() || !picture || isBehind() || event.button > 0) return
   finger = event.pointerId
   try { screen_.setPointerCapture(finger) } catch { /* The finger is already gone. */ }
   last = where(event)

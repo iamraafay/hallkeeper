@@ -14,6 +14,8 @@ import SwiftUI
     var note: String?
     var question: Hall.TakeOver?
 
+    private static let tooLate = "That turn has already ended, so nothing was changed."
+
     @ObservationIgnored weak var view: ScreenView?
     @ObservationIgnored var onShape: ((CGSize) -> Void)?
     @ObservationIgnored var close: (() -> Void)?
@@ -48,8 +50,10 @@ import SwiftUI
         }
         if let question, hall.takeOverQuestion(for: id)?.id != question.id {
             self.question = nil
-            note = "That turn has already ended, so nothing was changed."
+            // It may have been taken over from the phone meanwhile. Then the question is answered.
+            if hall.status(of: id) != .yours { note = Self.tooLate }
         }
+        if note == Self.tooLate, hall.status(of: id) == .yours { note = nil }
     }
 
     private func pictureChanged() {

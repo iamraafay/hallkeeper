@@ -72,6 +72,8 @@ public struct Sample: Codable {
         public var fails: String?
         /// Why input to it fails, if it should.
         public var inputFails: String?
+        /// Its screen never stops changing, and every picture carries the time. See `MovingPicture`.
+        public var moves: Bool?
         var id: String { "sample-\(name)-\(system ?? "iOS 27.2")" }
     }
     public struct Place: Codable {
@@ -154,6 +156,7 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         guard let entry = entry(id), entry.state == .running else { throw HallError("Its screen isn’t ready yet.") }
         let screen = SampleScreen(name: entry.name)
         screen.breaks = entry.inputFails
+        if entry.moves == true { screen.move() }
         screens[id, default: []].append(screen)
         return screen
     }
@@ -169,13 +172,26 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
     private let name: String
 
     init(name: String) { self.name = name; draw() }
-    public func close() { onChange = nil }
+    public func close() { onChange = nil; moving?.cancel() }
+    private var moving: Task<Void, Never>?
+    fileprivate func move() {
+        surface = MovingPicture.shared.now
+        moving = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(16), tolerance: .zero)
+                guard let self else { return }
+                surface = MovingPicture.shared.now
+                onChange?()
+            }
+        }
+    }
     /// Makes input fail, with this as the reason.
     var breaks: String?
     public func send(_ input: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void) {
         if let breaks { return done(HallError(breaks)) }
         defer { done(nil) }
         inputs.append(input)
+        if moving != nil { return }
         if case .rotate(let landscape) = input { quarterTurns = landscape ? 3 : 0 }
         draw()
         onChange?()
@@ -200,6 +216,53 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         for case .touch(.down, let x, let y) in inputs {
             context.fillEllipse(in: CGRect(x: x * Double(width) - 12, y: (1 - y) * Double(height) - 12, width: 24, height: 24))
         }
+    }
+}
+
+/// A picture as large as an iPhone's, new 60 times a second. Its stripes say when it was made, so a test can read from
+/// the glass of a phone how old the picture there really is. The rest slides by, which is hard work for a slow phone.
+@MainActor final class MovingPicture {
+    static let shared = MovingPicture()
+    /// A pink stripe, 20 for the time, 8 to check them, and a green one.
+    nonisolated static let stripes = 30
+    nonisolated static func check(_ gray: Int) -> Int { (gray &* 40_503) >> 9 & 255 }
+    private static let width = 1206, height = 2622
+    private var surfaces: [IOSurface] = [], next = 0, made = -1
+    private let scene: [UInt32]
+
+    nonisolated static func time() -> Int { Int(ProcessInfo.processInfo.systemUptime * 1000) & 0xFFFFF }
+
+    private init() {
+        var seed = UInt32(7)
+        scene = (0..<Self.height * 2).flatMap { y in
+            (0..<Self.width).map { x -> UInt32 in
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                let block = UInt32(truncatingIfNeeded: (x / 40 &* 73) ^ (y % Self.height / 40 &* 151)) & 127
+                return 0xFF00_0000 | (block + seed >> 26) << 16 | (200 - block) << 8 | UInt32(y % Self.height * 255 / Self.height)
+            }
+        }
+        surfaces = (0..<8).compactMap { _ in IOSurface(properties: [.width: Self.width, .height: Self.height, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA]) }
+    }
+
+    /// Everyone who asks within the same few milliseconds gets the same one.
+    var now: IOSurface {
+        let time = Self.time()
+        guard made < 0 || abs(time - made) >= 12 else { return surfaces[next] }
+        made = time; next = (next + 1) % surfaces.count
+        let surface = surfaces[next], gray = time ^ (time >> 1)
+        let check = Self.check(gray)
+        surface.lock(options: [], seed: nil)
+        defer { surface.unlock(options: [], seed: nil) }
+        let left = Self.width * 2 / 5, shift = (time * 2) % Self.height
+        for y in 0..<Self.height {
+            let stripe = y * Self.stripes / Self.height
+            let isOn = stripe <= 20 ? gray >> (20 - stripe) & 1 : check >> (28 - stripe) & 1
+            var color: UInt32 = stripe == 0 ? 0xFFFF_00FF : stripe == Self.stripes - 1 ? 0xFF00_FF00 : isOn == 1 ? 0xFFFF_FFFF : 0xFF00_0000
+            let row = surface.baseAddress + y * surface.bytesPerRow
+            memset_pattern4(row, &color, left * 4)
+            scene.withUnsafeBytes { memcpy(row + left * 4, $0.baseAddress! + ((y + shift) * Self.width + left) * 4, (Self.width - left) * 4) }
+        }
+        return surface
     }
 }
 #endif

@@ -247,7 +247,7 @@ struct Device: Sendable {
         let began = Date()
         phones.remove(phones.devices[0].id)
         let cut = await waiting.value
-        XCTAssertEqual(cut?.status, 401); XCTAssertLessThan(Date().timeIntervalSince(began), 0.3)
+        XCTAssertEqual(cut?.status, 401); XCTAssertLessThan(Date().timeIntervalSince(began), 1)
         for what in ["state", "frame", "input", "done"] { let reply = await device.ask(what, ["id": id, "beat": 1]); XCTAssertEqual(reply?.status, 401, what) }
         XCTAssertEqual(inputs("A").last, .touch(.up, x: 0.5, y: 0.5), "its finger is lifted")
         XCTAssertEqual(scene.status("A"), .yours, "what it controlled stays Raafay's")

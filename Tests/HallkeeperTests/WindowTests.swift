@@ -243,6 +243,31 @@ import XCTest
         try await eventually("E is off") { try await scene.state("E") == .shutDown }
     }
 
+    /// The Mac's question is open, and then Raafay answers it on the phone.
+    func testAQuestionAnsweredOnThePhone() async throws {
+        for takes in [true, false] {
+            try await open()
+            bar.windows.show(scene.id("D"))
+            await eventually("picture") { model("D")?.hasPicture == true }
+            await press("Take Control", in: live("D"))
+            await settle(0.6)
+            XCTAssertNotNil(live("D")?.attachedSheet)
+            let question = try XCTUnwrap(scene.hall.takeOverQuestion(for: scene.id("D")))
+            if takes { try scene.hall.confirm(question) } else { scene.hall.load(list: scene.hall.state.list, turns: [], waiting: [], holds: [:], events: nil) }
+            await settle(1)
+            XCTAssertNil(live("D")?.attachedSheet)
+            let words = Reader.words(in: live("D")).joined(separator: " | ")
+            XCTAssertEqual(words.contains("nothing was changed"), !takes, words)
+            XCTAssertEqual(words.contains("This one is yours."), takes, words)
+            if takes {
+                // Answering it on the Mac as well changes nothing, and isn't a problem.
+                try scene.hall.confirm(question)
+                XCTAssertEqual(scene.status("D"), .yours)
+            }
+            try await tearDown()
+        }
+    }
+
     func testClosingTheWindowKeepsItYours() async throws {
         try await open()
         bar.windows.show(scene.id("A"), start: true)
@@ -306,13 +331,20 @@ import XCTest
         await settle()
         await press("Pair a Device", in: bar.panelWindow)
         XCTAssertTrue(words().contains("Code to scan") && words().contains("It works once, until"), words())
-        scrollDown()
-        await settle(0.5)
-        // The code in the picture is the real one.
-        if let image = capture(bar.panelWindow) {
-            let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)?.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
-            XCTAssertEqual(found, [try XCTUnwrap(scene.phones.code).link])
+        // All of the code is in sight without scrolling, with a long list and on a small screen too, and it is the real one.
+        let full = bar.panel.size
+        scene.hall.load(list: (1...30).map { ListedSimulator(id: "\($0)", name: "Phone \($0)") }, turns: [], waiting: [], holds: [:], events: nil)
+        for (size, name) in [(full, "long"), (MenuBar.size(in: CGSize(width: 800, height: 430)), "small")] {
+            bar.panel.size = size
+            await settle(0.5)
+            if let image = capture(bar.panelWindow) {
+                let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)?.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+                XCTAssertEqual(found, [try XCTUnwrap(scene.phones.code).link], name)
+            }
+            picture(bar.panelWindow, "panel-code-\(name)")
+            XCTAssertNotNil(Reader.button("Cancel the code", in: bar.panelWindow))
         }
+        bar.panel.size = full
         let code = try XCTUnwrap(scene.phones.code).link.components(separatedBy: "#").last!
         XCTAssertNotNil(scene.phones.pair(with: code, kind: "iPhone", from: "here"))
         await settle()

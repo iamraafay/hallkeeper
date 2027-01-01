@@ -50,7 +50,7 @@ import HallkeeperCore
         var beat: Double?
         var id: String?, turn: String?
         var code: String?, kind: String?
-        var width: Double?, after: Int?, wait: Bool?
+        var width: Double?, quality: Double?, after: Int?, wait: Bool?
         var events: [PhoneEvent]?
     }
 
@@ -135,6 +135,7 @@ import HallkeeperCore
                 await hall.done(with: id)
                 if hall.status(of: id) == .yours, let problem = hall.notice { hall.notice = nil; throw HallError(problem) }
             case "take":
+                if hall.status(of: id) == .yours { break }
                 guard let question = hall.takeOverQuestion(for: id), question.turn.id == ask.turn else {
                     throw HallError("That turn has already ended, so nothing was changed.")
                 }
@@ -196,19 +197,23 @@ import HallkeeperCore
         return feed
     }
 
-    /// The newest picture, as soon as it isn't the one the phone has. Nothing after a second without a change.
+    /// The newest picture, as soon as it isn't the one the phone has. Nothing after half a second without a change.
     private func frame(_ ask: Ask, _ device: PairedDevice) async -> WebServer.Answer {
         guard let id = ask.id, let feed = try? await feed(id) else { return .init(status: 204) }
-        let end = ContinuousClock.now + .seconds(1)
+        let began = ContinuousClock.now
+        // How long the phone's question was held here. It uses this to know how old its picture is.
+        func waited() -> [String: String] { ["X-Waited": "\(Int((ContinuousClock.now - began) / .milliseconds(1)))"] }
         while feed.picture == ask.after ?? 0 || feed.screen.surface == nil {
-            guard ask.wait == true, .now < end, phones.isPaired(device.id), feeds[id] === feed else { return .init(status: 204) }
+            guard phones.isPaired(device.id), feeds[id] === feed else { return .init(status: 204) }
+            guard ask.wait == true, .now < began + .milliseconds(500) else { return .init(status: 204, headers: feed.screen.surface == nil ? [:] : waited()) }
             try? await Task.sleep(for: .milliseconds(8))
         }
-        let width = min(max(ask.width ?? 400, 100), 1400), number = feed.picture, turns = feed.screen.quarterTurns
+        let width = min(max(ask.width ?? 400, 100), 1400), quality = min(max(ask.quality ?? 0.7, 0.3), 0.8), number = feed.picture, turns = feed.screen.quarterTurns
         guard let picture = Picture(feed.screen) else { return .init(status: 204) }
-        let body = await Task.detached(priority: .userInitiated) { picture.jpeg(maxWidth: width) }.value
+        let held = waited()
+        let body = await Task.detached(priority: .userInitiated) { picture.jpeg(maxWidth: width, quality: quality) }.value
         guard let body else { return .init(status: 204) }
-        return .init(type: "image/jpeg", headers: ["X-Picture": "\(number)", "X-Turns": "\(turns)", "X-Corner": "\(feed.screen.corner)"], body: body)
+        return .init(type: "image/jpeg", headers: ["X-Picture": "\(number)", "X-Turns": "\(turns)", "X-Corner": "\(feed.screen.corner)"].merging(held) { $1 }, body: body)
     }
 
     // MARK: Input

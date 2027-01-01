@@ -45,8 +45,10 @@ final class FakeClock: HallClock, @unchecked Sendable {
     }
     /// What the phone page thinks of this Mac's Tailscale.
     var tailscale = Tailscale.on(address: "127.0.0.1", interface: "lo0")
+    /// 0 picks a free one. A page finds the Mac again only on the same one.
+    var port: UInt16 = 0
     lazy var phones = openPhones()
-    func openPhones() -> Phones { Phones(hall: hall, folder: folder, screenshotFolder: folder, port: 0) { [weak self] in self?.tailscale ?? .off } }
+    func openPhones() -> Phones { Phones(hall: hall, folder: folder, screenshotFolder: folder, port: port) { [weak self] in self?.tailscale ?? .off } }
 
     /// The app closing and opening again.
     func reopen() throws -> Hall { try Hall(host: host, clock: clock, storage: Storage(folder: folder)) }

@@ -29,6 +29,8 @@ Remove a device in the same place. It loses access at once.
 
 The page is at port 4255 of the Mac's Tailscale address, and nowhere else. Other addresses of the Mac don't answer. Devices on your Tailscale network that aren't paired see only how to pair.
 
+If the picture falls more than about 2 seconds behind, the page says so and takes no taps until it has caught up. On a slow phone or connection, pictures get smaller first.
+
 If the Mac goes quiet, the page says so within 10 seconds, takes no taps, and comes back by itself.
 
 ## Build and run
@@ -50,7 +52,7 @@ scripts/check.sh
 
 This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
 
-Two more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
+Three more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
 
 ```bash
 HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealSimulator
@@ -61,6 +63,14 @@ The second does the same from the phone page, and prints how long each tap takes
 ```bash
 HALLKEEPER_SIMULATOR=<simulator ID> swift test --filter testRealPhonePage
 ```
+
+The third measures how old the picture on the phone really is. The simulator's Safari shows screens that never stop changing, with the time in every picture, and the test reads that time from the simulator's glass. What the page says about itself doesn't count.
+
+```bash
+HALLKEEPER_SIMULATOR=<simulator ID> HALLKEEPER_MINUTES=5 swift test --filter RealDelayTests
+```
+
+Add `HALLKEEPER_SLOW=1` to let that Safari run only a quarter of the time, like a slow phone. `HALLKEEPER_ONLY=one` or `list` tries one view.
 
 For the first, add `HALLKEEPER_WAIT=130` to do everything again 130 seconds after each start.
 
@@ -109,7 +119,7 @@ A sample file. Every part except a simulator's `name`, and a turn's `role` and `
 }
 ```
 
-`state` is `shutDown`, `starting`, `running` or `shuttingDown`. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
+`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
 
 A clock file. Every part is optional:
 

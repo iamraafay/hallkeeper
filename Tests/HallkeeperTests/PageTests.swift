@@ -87,6 +87,52 @@ import XCTest
         }
     }
 
+    /// The Mac still answers, but no new picture gets through. A tap now would land on something nobody sees.
+    func testAnOldPictureTakesNoTaps() async throws {
+        try await open()
+        await press("Start A")
+        await sees("This one is yours.")
+        await eventually("picture") { (await run("!!picture")) as? Bool == true }
+        await settle(3)
+        let calm = await run("isBehind()") as? Bool
+        XCTAssertEqual(calm, false, "a still screen isn't an old one")
+        await finger("down", 0.5, 0.5)
+        await eventually("finger down") { inputs("A").count == 1 }
+        await run("window.real = fetch; window.fetch = (to, all) => to.endsWith('frame') ? new Promise(() => {}) : real(to, all); 1")
+        await sees("The picture is behind. Taps do nothing until it catches up.", seconds: 11)
+        await web.picture("phone-behind")
+        await eventually("the finger is lifted") { if case .touch(.up, _, _) = inputs("A").last { true } else { false } }
+        let count = inputs("A").count
+        await finger("down", 0.5, 0.5); await finger("up", 0.5, 0.5)
+        await run("send({ kind: 'home' }); document.querySelector('[data-do=home]').click(); 1")
+        await settle(1)
+        XCTAssertEqual(inputs("A").count, count, "nothing gets through")
+        XCTAssertEqual(scene.status("A"), .yours)
+        // The stuck question gives up by itself.
+        await run("window.fetch = real; watch(); 1")
+        await eventually("fresh again") { (await run("document.getElementById('behind').checkVisibility()")) as? Bool == false }
+        await finger("down", 0.5, 0.5); await finger("up", 0.5, 0.5)
+        await eventually("a tap") { inputs("A").count == count + 2 }
+    }
+
+    /// The phone's question is open, and then Raafay takes it over on the Mac, or the turn ends.
+    func testAQuestionAnsweredOnTheMac() async throws {
+        for takes in [true, false] {
+            try await open()
+            await run("open('\(scene.id("D"))'); 1")
+            await press("Take Control")
+            await sees("Its turn will end.")
+            if takes { try scene.hall.confirm(try XCTUnwrap(scene.hall.takeOverQuestion(for: scene.id("D")))) }
+            else { scene.hall.load(list: scene.hall.state.list, turns: [], waiting: [], holds: [:], events: nil) }
+            await eventually("closed") { (await run("document.getElementById('question').open")) as? Bool == false }
+            if takes { await sees("This one is yours.") } else { await sees("nothing was changed") }
+            await settle(0.5)
+            let words = await web.words()
+            XCTAssertEqual(words.contains("nothing was changed"), !takes)
+            try await tearDown()
+        }
+    }
+
     func testStartControlAndDone() async throws {
         for (size, name) in [(Self.phone, "phone"), (Self.tablet, "tablet")] {
             try await open(size)

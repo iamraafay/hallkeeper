@@ -35,9 +35,9 @@ public struct Picture: @unchecked Sendable {
         let small = scaled(maxHeight / image.extent.height)
         return context.createCGImage(small, from: small.extent)
     }
-    public func jpeg(maxWidth: CGFloat) -> Data? {
+    public func jpeg(maxWidth: CGFloat, quality: Double = 0.7) -> Data? {
         context.jpegRepresentation(of: scaled(maxWidth / image.extent.width), colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                   options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.7])
+                                   options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): quality])
     }
 }
 
