@@ -14,8 +14,7 @@ Approvals and decisions only the owner can make. Remove a line once it's settled
 
 | Since | What's needed | Story or idea |
 |---|---|---|
-| 2026-12-31 | A yes to the first trial on the Mac | [001](stories/001-version-1.md) |
-| 2026-12-31 | A yes to testing the Mac's crash pop-up setting | [001](stories/001-version-1.md) |
+| 2026-12-31 | Before step 3: what to do about the Claude desktop app's own simulator tools, where blocking is unproven | [001](stories/001-version-1.md) |
 
 ## Stories
 
@@ -23,7 +22,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | locked | [001](stories/001-version-1.md) | | | Build order is in the story |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2 is being built |
 
 ## Ideas
 
@@ -46,6 +45,9 @@ Newest first. Include ideas that were turned down, and why. Include process rule
 
 | Date | Decision | Why |
 |---|---|---|
+| 2026-12-31 | Build version 1, one pull request for each step | The trial's live screen, control and crash setting worked |
+| 2026-12-31 | The repository is public | Raafay is building in public |
+| 2026-12-31 | Checks are designed so Raafay doesn't have to be at the Mac | The app exists so Raafay can be away from it |
 | 2026-12-31 | Hallkeeper is the name | Raafay's choice. Two tiny unrelated GitHub projects use it |
 | 2026-12-31 | Build our own app, inspired by SimDeck and xq | It can grow into a wider Mac companion |
 | 2026-12-31 | Hallkeeper never needs Claude to be open | Raafay wants to use it directly |

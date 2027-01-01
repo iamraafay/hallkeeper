@@ -2,7 +2,7 @@
 
 A Mac menu bar app that does two things in one place. Like SimDeck, it lets you see and control your simulators, on the Mac and from your phone. Like xq, it makes AI agents take turns with them and cleans up after them. It is our own app, and you never need Claude to use it.
 
-- **Status:** locked
+- **Status:** building
 - **Name:** Hallkeeper (see Names)
 - **Platform:** a native Mac app, a private web page it serves to your phone, and a small command that agents use
 - **Supported devices:** your Mac on macOS 27 or later, and Safari on your iPhone and iPad
