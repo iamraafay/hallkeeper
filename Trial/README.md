@@ -29,13 +29,13 @@ The test sent ordinary Mac mouse and key events to the window, so they took the 
 | Action | Result | Proof in `evidence/` |
 | --- | --- | --- |
 | Tap | Works, also in landscape | `rotate-2` |
-| Swipe | Works. Carry made one move | Kept private |
+| Swipe | Works. A test app reacted once to one swipe | Kept private |
 | Typing | Works. US letters, numbers and Shift | `type-1`, `type-2`, and `screenshot` for the full text |
 | Home | Works | `home-2` |
 | Rotate | Works. The window turns too | `rotate-1`, `rotate-2` |
 | Screenshot | Works, upright in landscape | `screenshot` |
 
-Screenshots of the Carry app are kept private.
+Some screenshots are kept private.
 
 What is fragile:
 
