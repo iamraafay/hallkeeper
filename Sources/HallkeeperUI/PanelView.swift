@@ -303,9 +303,12 @@ struct SettingsView: View {
             PhonesView(phones: phones, clock: hall.clock)
             Divider()
             Heading("Crashes")
-            Toggle("Turn off crash pop-ups for every app on this Mac", isOn: Binding { hall.hidesPopups } set: { hidden in
+            Toggle(isOn: Binding { hall.hidesPopups } set: { hidden in
                 Task { do { try await hall.setPopups(hidden: hidden); popupProblem = nil } catch { popupProblem = "Crash pop-ups are still \(hall.hidesPopups ? "off" : "on"). \(error.localizedDescription) You can try again." } }
-            })
+            }) {
+                Text("Turn off crash pop-ups for every app on this Mac").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
             .disabled(hall.isChangingPopups)
             if let popupProblem { Text(popupProblem).fixedSize(horizontal: false, vertical: true) }
             Text("macOS has one setting for all apps, not only simulators. While this is on and Hallkeeper is open, no app’s crash opens a window. Hallkeeper shows a line under Now instead. Turning this off, or quitting Hallkeeper, puts macOS’s setting back as it was.")

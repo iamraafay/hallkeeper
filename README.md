@@ -167,7 +167,7 @@ This runs every test, builds the app, and checks that the test hooks below aren'
 
 Two tests crash an app of their own, one on the Mac and one in a simulator, and try macOS's real crash setting. They run only on GitHub's Mac. All other tests use made-up reports and a made-up setting.
 
-Six tests check where macOS puts the panel, the windows and the question before taking over. They show windows and a second key in the menu bar for about a minute, so here they only run when you ask for them. GitHub runs them every time:
+Seven tests check where macOS puts the panel, the windows and the question before taking over, and how a switch looks when it moves. They show windows and a second key in the menu bar for about a minute, so here they only run when you ask for them. GitHub runs them every time:
 
 ```bash
 HALLKEEPER_ON_SCREEN=1 swift test --filter OnScreenTests
