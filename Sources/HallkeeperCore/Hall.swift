@@ -58,6 +58,7 @@ import Observation
             save()
         }
         rememberHoldings()
+        dropOldReports()
     }
 
     // MARK: What the windows show
@@ -162,6 +163,7 @@ import Observation
     /// Runs every second.
     public func refresh() async {
         ticks += 1
+        dropOldReports()
         endTurns()
         let before = changes
         do {

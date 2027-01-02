@@ -151,7 +151,7 @@ public struct HallState: Equatable, Sendable, Codable {
     /// Crash reports up to then are done with, and so are these newer ones, by name. In seconds since 1970.
     var reportsSince: TimeInterval?
     var reports: [String: TimeInterval] = [:]
-    /// Raafay's switch. `popups` is there only while macOS's setting is really changed.
+    /// What Raafay last asked for. `popups` is there only while macOS's setting is really changed.
     public var hidesPopups = false
     public var popups: HiddenPopups?
 

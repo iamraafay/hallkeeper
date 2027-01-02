@@ -184,7 +184,127 @@ import XCTest
             XCTAssertTrue(((try? String(contentsOf: notifications, encoding: .utf8)) ?? "").hasPrefix("Example crashed 3 times\n"))
             // What else the simulator wrote down in that time is left out.
             XCTAssertEqual(hall.recentCrashes.count, 1, "\(hall.recentCrashes.map(\.text))")
+            try await debugBuilds(device.udid)
+            try await unitTests(device.udid)
         } catch { XCTFail("\(error)") }
         try await run("/usr/bin/xcrun", ["simctl", "shutdown", device.udid])
+    }
+
+    /// Waits for the next report that `isIt` accepts, and reads it.
+    private func nextCrash(_ what: String, _ known: Set<String>, _ isIt: (CrashReport) -> Bool) async -> (crash: CrashReport, names: [String])? {
+        for _ in 0..<180 {
+            for name in Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? []).subtracting(known) where name.hasSuffix(".ips") {
+                let file = URL(fileURLWithPath: reportsPath).appendingPathComponent(name)
+                guard case .crash(let crash) = ReportReader.read(file, isLast: false), isIt(crash), let data = try? Data(contentsOf: file) else { continue }
+                // Every function on the way, by the names a real report gives them.
+                let body = data.split(separator: 10, maxSplits: 1).last.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+                let threads = body["threads"] as? [[String: Any]] ?? [], index = body["faultingThread"] as? Int ?? 0, images = body["usedImages"] as? [[String: Any]] ?? []
+                let frames = body["lastExceptionBacktrace"] as? [[String: Any]] ?? (threads.indices.contains(index) ? threads[index]["frames"] as? [[String: Any]] ?? [] : [])
+                let names = frames.map { "\((($0["imageIndex"] as? Int).flatMap { images.indices.contains($0) ? images[$0]["name"] as? String : nil }) ?? "?")  \($0["symbol"] as? String ?? "+\($0["imageOffset"] ?? 0)")" }
+                print("== \(what): \(crash.app), \(body["procPath"] as? String ?? "")\n   " + names.joined(separator: "\n   "))
+                return (crash, names)
+            }
+            await settle(1)
+        }
+        XCTFail("No report: \(what)")
+        return nil
+    }
+    private var known: Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? []) }
+
+    /// Apps as Xcode builds them while people work on them. Two crashes in iOS's own code, started from the event loop, have only the app's start in common.
+    private func debugBuilds(_ device: String) async throws {
+        let crashes = """
+        import UIKit
+        final class Crasher: NSObject {
+            static let only = Crasher()
+            func plan() {
+                switch ProcessInfo.processInfo.arguments.last {
+                case "timer": Timer.scheduledTimer(timeInterval: 1, target: self, selector: NSSelectorFromString("missing"), userInfo: nil, repeats: false)
+                case "notification":
+                    NotificationCenter.default.addObserver(self, selector: NSSelectorFromString("missing"), name: Notification.Name("later"), object: nil)
+                    NotificationQueue.default.enqueue(Notification(name: Notification.Name("later")), postingStyle: .whenIdle)
+                default: DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Self.ownCode() }
+                }
+            }
+            @inline(never) static func ownCode() { fatalError("on purpose") }
+        }
+        """
+        let starts = ["Modern": """
+        import SwiftUI
+        @main struct ModernApp: App {
+            var body: some Scene { WindowGroup { Text("Example").onAppear { Crasher.only.plan() } } }
+        }
+        """, "Classic": """
+        import UIKit
+        @main final class AppDelegate: UIResponder, UIApplicationDelegate {
+            func application(_ app: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+                let configuration = UISceneConfiguration(name: nil, sessionRole: session.role); configuration.delegateClass = SceneDelegate.self; return configuration
+            }
+        }
+        final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+            func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) { Crasher.only.plan() }
+        }
+        """]
+        for (name, start) in starts.sorted(by: { $0.key < $1.key }) {
+            let place = folder.appendingPathComponent(name), project = place.appendingPathComponent("Example.xcodeproj")
+            try FileManager.default.createDirectory(at: place.appendingPathComponent("Code"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+            try start.write(to: place.appendingPathComponent("Code/Start.swift"), atomically: true, encoding: .utf8)
+            try crashes.write(to: place.appendingPathComponent("Code/Crasher.swift"), atomically: true, encoding: .utf8)
+            try Self.project(name).write(to: project.appendingPathComponent("project.pbxproj"), atomically: true, encoding: .utf8)
+            try await run("/usr/bin/xcrun", ["xcodebuild", "-quiet", "-project", project.path, "-target", name, "-configuration", "Debug", "-sdk", "iphonesimulator", "ARCHS=arm64", "SYMROOT=\(place.path)/built", "OBJROOT=\(place.path)/parts", "build"])
+            let app = place.appendingPathComponent("built/Debug-iphonesimulator/\(name).app")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("\(name).debug.dylib").path), "not the kind of build this is about")
+            try await run("/usr/bin/xcrun", ["simctl", "install", device, app.path])
+            var places: [String: String] = [:]
+            for way in ["timer", "notification", "own"] {
+                let before = known
+                try await run("/bin/sh", ["-c", "xcrun simctl launch \(device) com.example.\(name.lowercased()) \(way); true"])
+                guard let found = await nextCrash("\(name), \(way)", before, { $0.app == name }) else { continue }
+                XCTAssertEqual(found.crash.simulator, device)
+                places[way] = try XCTUnwrap(found.crash.place)
+            }
+            XCTAssertEqual(Set(places.values).count, 3, "\(name): different crashes are at different places")
+        }
+    }
+
+    /// Unit tests without an app, as Xcode runs them in a simulator.
+    private func unitTests(_ device: String) async throws {
+        let place = folder.appendingPathComponent("Notes")
+        for part in ["Sources/Notes", "Tests/NotesTests"] { try FileManager.default.createDirectory(at: place.appendingPathComponent(part), withIntermediateDirectories: true) }
+        try """
+        // swift-tools-version: 6.0
+        import PackageDescription
+        let package = Package(name: "Notes", platforms: [.iOS(.v17)], products: [.library(name: "Notes", targets: ["Notes"])], targets: [.target(name: "Notes"), .testTarget(name: "NotesTests", dependencies: ["Notes"])])
+        """.write(to: place.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try "public func count() -> Int { 1 }".write(to: place.appendingPathComponent("Sources/Notes/Notes.swift"), atomically: true, encoding: .utf8)
+        try """
+        import XCTest
+        final class ListTests: XCTestCase { func testOpen() { let all: [Int] = []; print(all[1]) } }
+        """.write(to: place.appendingPathComponent("Tests/NotesTests/ListTests.swift"), atomically: true, encoding: .utf8)
+        let before = known
+        try await run("/bin/sh", ["-c", "cd '\(place.path)' && xcrun xcodebuild test -scheme Notes -destination 'platform=iOS Simulator,id=\(device)' -parallel-testing-enabled NO -derivedDataPath '\(place.path)/built' | tail -30; true"])
+        let found = await nextCrash("unit tests", before) { $0.app == "NotesTests" || $0.app == "xctest" }
+        XCTAssertEqual(found?.crash.app, "NotesTests"); XCTAssertEqual(found?.crash.simulator, device)
+        XCTAssertTrue(found?.crash.text.contains("In the test: ListTests.testOpen()") == true, found?.crash.text ?? "")
+    }
+
+    private static func project(_ name: String) -> String {
+        """
+        // !$*UTF8*$!
+        { archiveVersion = 1; classes = {}; objectVersion = 77; rootObject = A1; objects = {
+          A1 = { isa = PBXProject; buildConfigurationList = A2; compatibilityVersion = "Xcode 16.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A3; productRefGroup = A4; projectDirPath = ""; projectRoot = ""; targets = (A5); };
+          A2 = { isa = XCConfigurationList; buildConfigurations = (A6); defaultConfigurationName = Debug; };
+          A3 = { isa = PBXGroup; children = (A7, A4); sourceTree = "<group>"; };
+          A4 = { isa = PBXGroup; children = (A8); name = Products; sourceTree = "<group>"; };
+          A5 = { isa = PBXNativeTarget; buildConfigurationList = A9; buildPhases = (B1); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A7); name = \(name); productName = \(name); productReference = A8; productType = "com.apple.product-type.application"; };
+          A6 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { ONLY_ACTIVE_ARCH = YES; SDKROOT = iphoneos; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf; ENABLE_TESTABILITY = YES; }; };
+          A7 = { isa = PBXFileSystemSynchronizedRootGroup; path = Code; sourceTree = "<group>"; };
+          A8 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = \(name).app; sourceTree = BUILT_PRODUCTS_DIR; };
+          A9 = { isa = XCConfigurationList; buildConfigurations = (B2); defaultConfigurationName = Debug; };
+          B1 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+          B2 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.example.\(name.lowercased()); GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_IDENTITY = "-"; CODE_SIGNING_REQUIRED = NO; ENABLE_DEBUG_DYLIB = YES; ENABLE_XOJIT_PREVIEWS = YES; }; };
+        }; }
+        """
     }
 }

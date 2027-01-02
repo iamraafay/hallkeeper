@@ -275,8 +275,18 @@ import XCTest
         await eventually("on") { popups.read() == MacPopups.hidden && scene.hall.hidesPopups && !scene.hall.isChangingPopups }
         await settle(0.5)
         picture(panel, "panel-crash-switch-light")
+        popups.fails = "macOS said no."
+        toggle()?.press()
+        await settle(0.7)
+        words = Reader.words(in: panel)
+        XCTAssertTrue(words.contains { $0.contains("Crash pop-ups are still off. macOS said no. You can try again.") }, "\(words)")
+        XCTAssertTrue(scene.hall.hidesPopups)
+        picture(panel, "panel-crash-switch-refused-light")
+        popups.fails = nil
         toggle()?.press()
         await eventually("off") { popups.read() == nil && !scene.hall.hidesPopups }
+        await settle(0.5)
+        XCTAssertFalse(Reader.words(in: panel).contains { $0.contains("still off") })
     }
 
     func testMovingToTheFront() async throws {

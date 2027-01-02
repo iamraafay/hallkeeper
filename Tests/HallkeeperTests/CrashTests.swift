@@ -108,6 +108,15 @@ struct Report {
         }
         XCTAssertEqual(deep("drawText"), deep("drawText")); XCTAssertNotEqual(deep("drawText"), deep("playSound"))
         XCTAssertNotEqual(deep("drawText", "static NotesApp.$main()"), deep("playSound", "static NotesApp.$main()"))
+        for main in ["__debug_main_executable_dylib_entry_point", "static App.$main()", "static AppDelegate.main()", "$s5Notes0A3AppV5$mainyyFZ", "@objc static NotesApp.$main()", "thunk for @escaping @callee_guaranteed () -> ()", "partial apply for thunk for @escaping @callee_guaranteed () -> ()"] {
+            XCTAssertNotNil(deep("drawText", main)); XCTAssertNotEqual(deep("drawText", main), deep("playSound", main), main)
+        }
+        // Whatever it is called, what only runs iOS's event loop says nothing about the place.
+        func looped(_ name: String) -> String? {
+            place { $0.extra = ["faultingThread": 0, "threads": [["frames": [["imageOffset": 2, "symbol": name, "imageIndex": 1], ["imageOffset": 5, "symbol": "UIApplicationMain", "imageIndex": 1], ["imageOffset": 3, "symbol": "begin()", "imageIndex": 0]]]]] }
+        }
+        XCTAssertNotEqual(looped("drawText"), looped("playSound"))
+        XCTAssertNotEqual(deep("drawText", "Notes.domain()"), nil); XCTAssertEqual(deep("drawText", "Notes.domain()"), deep("playSound", "Notes.domain()"), "a function of the app that only sounds alike")
         // Where an exception was thrown counts, not where the program ended.
         let thrown: [String: Any] = ["lastExceptionBacktrace": [["imageOffset": 1, "symbol": "objc_exception_throw", "imageIndex": 1], ["imageOffset": 2, "symbol": "Store.save()", "imageIndex": 0]]]
         XCTAssertEqual(place { $0.extra = thrown }, place { $0.extra = thrown; $0.symbol = "main" })
@@ -122,8 +131,53 @@ struct Report {
         XCTAssertEqual(reading { $0.path = "/Volumes/VOLUME/*/RuntimeRoot/usr/libexec/exampled"; $0.id = "com.apple.exampled" }, .other)
         XCTAssertEqual(reading { $0.path = "/Library/Developer/PrivateFrameworks/Example.framework/exampled"; $0.id = "" }, .other)
         XCTAssertEqual(Report.mac(path: "/usr/libexec/exampled", id: "").read(), .other)
+        // Programs with a window of their own that iOS keeps out of sight.
+        for (name, id) in [("PosterBoard", "com.apple.PosterBoard"), ("SpringBoard", "com.apple.springboard"), ("SafariViewService", "com.apple.SafariViewService"), ("identityservicesd", "com.apple.identityservicesd")] {
+            XCTAssertEqual(reading { $0.path = "/Volumes/VOLUME/*/\(name).app/\(name)"; $0.app = name; $0.id = id }, .other, name)
+        }
         // Apple's apps with windows would have shown a pop-up.
         XCTAssertNotNil(Report.mac("TextEdit", path: "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit", id: "com.apple.TextEdit").crash)
+    }
+
+    /// Apple's own apps that people open count, in a simulator too.
+    func testApplesRealAppsCount() {
+        for (name, id) in [("MobileSafari", "com.apple.mobilesafari"), ("Maps", "com.apple.Maps"), ("Preferences", "com.apple.Preferences"), ("Web", "com.apple.webapp")] {
+            var report = Report(app: name, id: id); report.path = "/Volumes/VOLUME/*/\(name).app/\(name)"
+            XCTAssertEqual(report.crash?.app, name); XCTAssertEqual(report.crash?.simulator, Report.device)
+            guard case .crash(let cut) = ReportReader.read(report.data.dropLast(3), name: "a.ips", path: "/r/a.ips", written: report.time, isLast: true) else { XCTFail("cut off: \(name)"); continue }
+            XCTAssertEqual(cut.app, name)
+        }
+    }
+
+    /// Unit tests without an app run in a program of Xcode's. macOS hides most of the path to the tests.
+    private func tests(_ symbols: [(image: Int, symbol: String)], inSimulator: Bool = true, program: String = "xctest") -> Report {
+        var report = inSimulator ? Report() : Report.mac()
+        let images = [("libswiftCore.dylib", "/Volumes/VOLUME/*/libswiftCore.dylib"), ("XCTestCore", "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/PrivateFrameworks/XCTestCore.framework/XCTestCore"),
+                      ("NotesTests", "/Users/USER/*/NotesTests"), ("NotesKit", "/Users/USER/*/NotesKit.framework/NotesKit"), ("UIKitCore", "/Volumes/VOLUME/*/UIKitCore.framework/UIKitCore"), ("xctest", "/Applications/Xcode.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/xctest")]
+        report.app = program; report.id = "com.apple.dt.xctest.tool"
+        report.path = "/Applications/Xcode.app/Contents/Developer/\(inSimulator ? "Platforms/iPhoneSimulator.platform/Developer/Library/Xcode/Agents/" : "usr/bin/")\(program)"
+        report.extra = ["faultingThread": 0, "usedImages": images.map { ["name": $0.0, "path": $0.1] },
+                        "threads": [["frames": (symbols + [(1, "-[XCTestCase invokeTest]"), (5, "main")]).enumerated().map { ["imageIndex": $1.image, "symbol": $1.symbol, "imageOffset": 100 + $0] }]]]
+        return report
+    }
+    func testCrashesInTestsCount() throws {
+        for inSimulator in [true, false] {
+            let crash = try XCTUnwrap(tests([(0, "_assertionFailure"), (2, "ListTests.testOpen()"), (2, "@objc ListTests.testOpen()")], inSimulator: inSimulator).crash)
+            XCTAssertEqual(crash.app, "NotesTests"); XCTAssertEqual(crash.simulator, inSimulator ? Report.device : nil)
+            XCTAssertTrue(crash.text.contains("In the test: ListTests.testOpen()"), crash.text)
+        }
+        func place(_ symbols: [(image: Int, symbol: String)]) -> String? { tests(symbols).crash?.place }
+        let open = place([(0, "_assertionFailure"), (2, "ListTests.testOpen()")])
+        XCTAssertEqual(open, place([(0, "other"), (1, "XCTAssert"), (2, "ListTests.testOpen()")]), "Xcode's own code is never the place")
+        XCTAssertNotEqual(open, place([(0, "_assertionFailure"), (2, "ListTests.testClose()")]))
+        // In the code being tested, the place is there, and the name is still that of the tests.
+        let deep = tests([(0, "_assertionFailure"), (3, "Store.save()"), (2, "ListTests.testOpen()")]).crash
+        XCTAssertEqual(deep?.app, "NotesTests"); XCTAssertNotEqual(deep?.place, open)
+        XCTAssertTrue(tests([(4, "draw"), (2, "-[ListTests testOpen]")]).crash?.text.contains("In the test: ListTests testOpen") == true)
+        // Without any of that, it still counts.
+        XCTAssertEqual(tests([(4, "draw")]).crash?.app, "xctest")
+        XCTAssertNotEqual(place([(4, "draw")]), place([(4, "play")]))
+        XCTAssertEqual(tests([(0, "_assertionFailure"), (2, "opens()")], inSimulator: false, program: "swiftpm-testing-helper").crash?.app, "NotesTests", "Swift Testing")
     }
 
     func testBrokenReports() throws {
@@ -316,6 +370,29 @@ struct Report {
         XCTAssertEqual(hall.record.filter { $0.kind == "crashed" }.count, 100, "every event is kept")
     }
 
+    /// An agent that never comes back leaves nothing of a report behind.
+    func testReportsNobodyCollects() async throws {
+        let (scene, hall, _) = try await made()
+        try hall.ask(agent(), for: ["A"], session: session(1)); try await settled(scene)
+        hall.tell(agent(), session(1), "Important")
+        hall.crashed(crash(scene, in: "A")); hall.save()
+        let state = scene.folder.appendingPathComponent("state.json")
+        func saved() throws -> String { try String(contentsOf: state, encoding: .utf8) }
+        scene.clock.pass(minutes: 6.9 * 1440)
+        hall.crashed(crash(scene, in: "A", "Store.save()"))
+        await hall.refresh()
+        XCTAssertTrue(try saved().contains("ListView.open"))
+        scene.clock.pass(minutes: 0.2 * 1440)
+        await hall.refresh()
+        XCTAssertFalse(try saved().contains("ListView.open")); XCTAssertTrue(try saved().contains("Store.save"), "each has its own 7 days")
+        XCTAssertTrue(said(hall, 1).contains("Important"), "only reports go")
+        // Also when the app was closed all that time: gone before anybody can ask.
+        scene.clock.pass(minutes: 8 * 1440)
+        let again = try scene.reopen()
+        XCTAssertFalse(try saved().contains("Store.save")); XCTAssertEqual(said(again, 1).filter { $0.contains("crashed") }, [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: scene.folder.path).filter { $0 != "state.json" && ((try? String(contentsOf: scene.folder.appendingPathComponent($0), encoding: .utf8)) ?? "").contains("ListView.open") }, [])
+    }
+
     // MARK: 32 and 33. The record
 
     func testTheRecordKeepsOneLine() async throws {
@@ -357,8 +434,8 @@ struct Report {
         await hall.leavePopups()
         XCTAssertEqual(popups.read(), MacPopups.data("developer"), "back while Hallkeeper is closed")
         var again = try scene.reopen(); again.popups = popups
-        XCTAssertTrue(again.hidesPopups)
         await again.applyPopups()
+        XCTAssertTrue(again.hidesPopups)
         XCTAssertEqual(popups.read(), MacPopups.hidden)
         // It stopped without quitting. What was there first is still known.
         again = try scene.reopen(); again.popups = popups
@@ -372,7 +449,7 @@ struct Report {
         let change = Task { try? await hall.setPopups(hidden: true) }
         await eventually("under way") { hall.isChangingPopups }
         await hall.leavePopups(); await change.value
-        XCTAssertNil(popups.read()); XCTAssertNil(hall.state.popups); XCTAssertTrue(hall.hidesPopups)
+        XCTAssertNil(popups.read()); XCTAssertNil(hall.state.popups); XCTAssertTrue(hall.state.hidesPopups, "for the next time it opens")
     }
     func testWhenSomebodyElseChangesIt() async throws {
         let (scene, hall, popups) = try await made(); defer { withExtendedLifetime(scene) {} }
@@ -398,11 +475,42 @@ struct Report {
         // Turning it off that fails is tried again when the app opens.
         popups.fails = "No."
         let stuck = await text { try await hall.setPopups(hidden: false) }
-        XCTAssertEqual(stuck, "No."); XCTAssertFalse(hall.hidesPopups); XCTAssertNotNil(hall.state.popups)
+        XCTAssertEqual(stuck, "No."); XCTAssertTrue(hall.hidesPopups, "the windows are still hidden, so the switch says so"); XCTAssertNotNil(hall.state.popups)
         popups.fails = nil
         let again = try scene.reopen(); again.popups = popups
         await again.applyPopups()
-        XCTAssertNil(popups.read()); XCTAssertNil(again.state.popups)
+        XCTAssertNil(popups.read()); XCTAssertNil(again.state.popups); XCTAssertFalse(again.hidesPopups)
+        // Or by another press.
+        try await hall.setPopups(hidden: false)
+        XCTAssertNil(popups.read()); XCTAssertFalse(hall.hidesPopups)
+    }
+    /// The value is right, but macOS hasn't noticed. Then nothing has changed for Raafay yet.
+    func testWhenMacOSDoesntNotice() async throws {
+        let (scene, hall, popups) = try await made(); defer { withExtendedLifetime(scene) {} }
+        popups.isLate = true
+        let on = await text { try await hall.setPopups(hidden: true) }
+        XCTAssertNotEqual(on, "no error"); XCTAssertFalse(hall.hidesPopups); XCTAssertNil(popups.read())
+        popups.isLate = false
+        try await popups.write(MacPopups.data("server"))
+        try await hall.setPopups(hidden: true)
+        popups.isLate = true
+        let off = await text { try await hall.setPopups(hidden: false) }
+        XCTAssertNotEqual(off, "no error"); XCTAssertTrue(hall.hidesPopups)
+        popups.isLate = false
+        let before = popups.writes
+        try await hall.setPopups(hidden: false)
+        XCTAssertEqual(popups.writes, before + 1, "macOS has to be told again"); XCTAssertEqual(popups.read(), MacPopups.data("server")); XCTAssertFalse(hall.hidesPopups)
+    }
+    func testWhenOpeningCantHideThem() async throws {
+        let (scene, hall, popups) = try await made()
+        try await hall.setPopups(hidden: true); await hall.leavePopups()
+        popups.fails = "No."
+        let again = try scene.reopen(); again.popups = popups
+        await again.applyPopups()
+        XCTAssertFalse(again.hidesPopups, "macOS shows its windows, so the switch says so"); XCTAssertTrue(again.notice?.contains("No.") == true)
+        popups.fails = nil
+        try await again.setPopups(hidden: true)
+        XCTAssertTrue(again.hidesPopups); XCTAssertEqual(popups.read(), MacPopups.hidden)
     }
 }
 

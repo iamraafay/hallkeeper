@@ -14,6 +14,8 @@ public struct HiddenPopups: Equatable, Sendable, Codable {
     var before: Data?
     /// In seconds since 1970. Before that, macOS showed its own windows.
     var since: TimeInterval
+    /// The old value is there again, but macOS hasn't noticed yet.
+    var isBack: Bool?
 }
 
 /// Uses macOS's own `defaults`. A change from inside an app reaches the rest of macOS a little later,
@@ -60,15 +62,19 @@ public final class MacPopups: PopupSetting, Sendable {
         }
     }
 }
-/// The value is right, and macOS uses it from the next login.
-struct LateChange: LocalizedError { var errorDescription: String? { "It counts from the next time you log in, because macOS’s crash reporter didn’t start again." } }
+/// The value is right, but macOS goes on with the old one.
+public struct LateChange: LocalizedError {
+    public init() {}
+    public var errorDescription: String? { "macOS’s crash reporter didn’t start again, so it hasn’t noticed the change." }
+}
 
 extension Hall {
-    public var hidesPopups: Bool { state.hidesPopups }
+    /// What macOS really does now, which is what the switch shows. `state.hidesPopups` is what Raafay last asked for.
+    public var hidesPopups: Bool { state.popups != nil }
 
-    /// Raafay's switch in Settings. Nothing else calls this.
+    /// Raafay's switch in Settings. Nothing else calls this. When it fails, the switch stays where it was and another press tries again.
     public func setPopups(hidden: Bool) async throws {
-        guard !isChangingPopups, hidden != state.hidesPopups else { return }
+        guard !isChangingPopups, hidden != hidesPopups else { return }
         isChangingPopups = true
         defer { isChangingPopups = false }
         if hidden {
@@ -76,6 +82,7 @@ extension Hall {
             state.hidesPopups = true
             save()
         } else {
+            // Kept also when it fails, so the app tries again when it opens.
             state.hidesPopups = false
             save()
             try await bringPopupsBack()
@@ -103,12 +110,15 @@ extension Hall {
         guard let popups else { throw HallError("This can’t be changed here.") }
         let now = try await popups.read()
         // Still hidden from last time, such as after a crash of this app. What is remembered then is right.
-        if state.popups != nil && now == MacPopups.hidden { return }
+        if let old = state.popups, old.isBack != true, now == MacPopups.hidden { return }
         state.popups = HiddenPopups(before: now, since: clock.now.timeIntervalSince1970)
         // Without a place to keep the old value, nothing is changed.
         do { try saveNow() } catch { state.popups = nil; throw error }
-        do { try await popups.write(MacPopups.hidden) } catch let late as LateChange { notice = late.localizedDescription } catch {
-            try? await popups.write(now)
+        do { try await popups.write(MacPopups.hidden) } catch {
+            do { try await popups.write(now) } catch {
+                // If the new value is there after all, the old one is still needed.
+                if now != MacPopups.hidden, (try? await popups.read()) == MacPopups.hidden { save(); throw error }
+            }
             state.popups = nil
             save()
             throw error
@@ -116,8 +126,17 @@ extension Hall {
     }
     private func bringPopupsBack() async throws {
         guard let hidden = state.popups, let popups else { return }
+        let now = try await popups.read()
         // Somebody may have chosen something else meanwhile, and that stays.
-        if try await popups.read() == MacPopups.hidden { do { try await popups.write(hidden.before) } catch let late as LateChange { notice = late.localizedDescription } }
+        let wanted = now == MacPopups.hidden ? hidden.before : now
+        if now == MacPopups.hidden || hidden.isBack == true {
+            do { try await popups.write(wanted) } catch let late as LateChange {
+                // The windows stay hidden until macOS notices, so this isn't over.
+                state.popups?.isBack = true
+                save()
+                throw late
+            }
+        }
         state.popups = nil
         save()
         if !state.hidesPopups && hidden.before == MacPopups.hidden { notice = "Crash pop-ups were already off before Hallkeeper turned them off, so they stay off." }

@@ -60,6 +60,8 @@ defaults delete com.apple.CrashReporter DialogType; launchctl kickstart -k gui/$
 
 - It reads the reports in `~/Library/Logs/DiagnosticReports`, where macOS writes those of your apps and of simulators. It changes and deletes none, and sends nothing anywhere.
 - History keeps only the one line. The agent's copy of the report waits in Hallkeeper's data folder until the agent has read it. Each agent gets at most the last five, and a crash that repeats counts as one.
+- A report that no agent collects is deleted after 7 days.
+- Crashes in unit tests count, also when the tests have no app. So do Apple's own apps, such as Safari.
 - Background programs of iOS and macOS are left out. They stop dozens of times a day, mostly when a simulator shuts down. So are reports of something that an app survived.
 - What crashed while Hallkeeper was closed still reaches the agent when you open it.
 

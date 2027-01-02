@@ -66,12 +66,17 @@ public final class SamplePopups: PopupSetting, @unchecked Sendable {
     public var fails: String?
     /// How long a change takes.
     public var delay = Duration.zero
+    /// The value is taken, but macOS doesn't notice.
+    public var isLate = false
+    public private(set) var writes = 0
     public init(file: URL) { self.file = file }
     public func read() -> Data? { try? Data(contentsOf: file) }
     public func write(_ value: Data?) async throws {
         if let fails { throw HallError(fails) }
+        writes += 1
         try await Task.sleep(for: delay)
         if let value { try value.write(to: file) } else if read() != nil { try FileManager.default.removeItem(at: file) }
+        if isLate { throw LateChange() }
     }
 }
 /// Writes down each notification instead of showing it.

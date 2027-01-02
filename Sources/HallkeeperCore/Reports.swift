@@ -52,7 +52,7 @@ enum ReportReader {
         let program = string(body["procPath"]) ?? "", bundle = body["bundleInfo"] as? [String: Any] ?? [:]
         let id = string(bundle["CFBundleIdentifier"]), simulator = simulator(string(body["coalitionName"]) ?? "") ?? simulator(program)
         if isApples(program, id, inSimulator: simulator != nil) { return .other }
-        let app = short(string(body["procName"]) ?? string(head["app_name"]) ?? "An app", 60)
+        var app = short(string(body["procName"]) ?? string(head["app_name"]) ?? "An app", 60)
         let time = date(string(body["captureTime"])) ?? date(string(head["timestamp"])) ?? written
 
         // What ran when it crashed, and for an exception where it was thrown.
@@ -63,24 +63,37 @@ enum ReportReader {
         func image(_ frame: [String: Any]) -> [String: Any]? {
             (frame["imageIndex"] as? NSNumber).flatMap { images.indices.contains($0.intValue) ? images[$0.intValue] : nil }
         }
-        let home = (program as NSString).deletingLastPathComponent
+        let home = (program as NSString).deletingLastPathComponent, inTests = isTests(program)
         func isOwn(_ frame: [String: Any]) -> Bool {
-            // Everything an app does is inside these, so they say nothing about where it was.
-            let symbol = string(frame["symbol"]) ?? ""
-            guard symbol != "main", !symbol.hasSuffix("main()"), let path = image(frame).flatMap({ string($0["path"]) }) else { return false }
+            guard let path = image(frame).flatMap({ string($0["path"]) }) else { return false }
+            if inTests { return !isSystem(path) && !(path.hasPrefix("/Volumes/VOLUME/") && (path.contains(".framework/") || path.hasSuffix(".dylib") || path.hasSuffix("/dyld_sim"))) }
             return path == program || home.contains(".app") && path.hasPrefix(home + "/") || !isSystem(path) && !path.hasPrefix("/Volumes/VOLUME/")
         }
+        // An app's start is below its event loop, and everything it does is inside that. In tests, what waits is a test.
+        let loop = inTests ? nil : frames.lastIndex { ["UIApplicationMain", "NSApplicationMain", "-[NSApplication run]"].contains(string($0["symbol"]) ?? "") }
         // The first line of the app's own code. Above it is often only how Swift or iOS stops a program.
+        let own = frames[..<(loop ?? frames.count)].first { isOwn($0) && !saysNothing(string($0["symbol"]) ?? "") }
         // When it crashed in iOS's code without any of its own, the way there counts.
-        let way = frames.first(where: isOwn).map { [$0] } ?? Array(frames.prefix(10))
+        let way = own.map { [$0] } ?? Array(frames.prefix(10))
         let place = way.isEmpty ? nil : way.map { frame in
             string(frame["symbol"]) ?? "\(string(image(frame)?["name"]) ?? "?") + \((frame["imageOffset"] as? NSNumber)?.intValue ?? 0)"
         }.joined(separator: "\n")
+
+        var test: String?
+        if inTests {
+            // The tests are what called everything else. macOS hides most of the path, so often only the name is left.
+            let names = frames.reversed().filter(isOwn).compactMap { string(image($0)?["name"]) } + images.filter { string($0["path"])?.contains(".xctest/") == true }.compactMap { string($0["name"]) }
+            if let name = names.first { app = short(name, 60) }
+            let all = (frames + threads.flatMap { $0["frames"] as? [[String: Any]] ?? [] }).filter(isOwn).compactMap { string($0["symbol"]) }
+            test = all.lazy.compactMap(testName).first
+        }
 
         let exception = body["exception"] as? [String: Any] ?? [:], end = body["termination"] as? [String: Any] ?? [:]
         var lines: [String] = []
         let version = [string(bundle["CFBundleShortVersionString"]), string(bundle["CFBundleVersion"]).map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
         lines.append(([app, version, id.map { "– \($0)" } ?? ""].filter { !$0.isEmpty }).map { short($0) }.joined(separator: " "))
+        if inTests { lines.append("Unit tests, run by \(short((program as NSString).lastPathComponent, 60)).") }
+        if let test { lines.append("In the test: " + short(test)) }
         let kind = [string(exception["type"]), string(exception["signal"]).map { "(\($0))" }, string(exception["subtype"])].compactMap { $0 }
         if !kind.isEmpty { lines.append("Exception: " + short(kind.joined(separator: " "))) }
         let reasons = ([string(end["namespace"]), string(end["indicator"])].compactMap { $0 }) + (end["reasons"] as? [Any] ?? []).prefix(5).compactMap(string) + (end["details"] as? [Any] ?? []).prefix(5).compactMap(string)
@@ -115,14 +128,41 @@ enum ReportReader {
 
     // MARK: Whose program it is
 
+    /// Apple's own apps that people open in a simulator. iOS hides its other programs, also those with windows, and so does this.
+    private static let apps: Set<String> = Set([
+        "AppStore", "Bridge", "DocumentsApp", "Fitness", "Health", "Home", "Maps", "MobileAddressBook", "MobileSMS", "Music", "Passbook", "Passwords", "Photo-Booth",
+        "Preferences", "Preview", "SiriApp", "TVRemoteApp", "Translate", "VoiceMemos", "calculator", "camera", "compass", "facetime", "findmy", "freeform", "games", "iBooks",
+        "journal", "measure", "mobilecal", "mobilemail", "mobilenotes", "mobilephone", "mobilesafari", "mobileslideshow", "mobiletimer", "news", "podcasts",
+        "reminders", "shortcuts", "stocks", "tips", "tv", "weather", "webapp",
+    ].map { "com.apple.\($0)".lowercased() })
+
+    /// What runs unit tests that have no app.
+    private static func isTests(_ program: String) -> Bool { ["xctest", "swiftpm-testing-helper"].contains((program as NSString).lastPathComponent) }
+
     /// Background programs of macOS and iOS. Dozens a day stop this way, mostly when a simulator shuts down,
     /// and nobody can do anything about them.
     private static func isApples(_ program: String, _ id: String?, inSimulator: Bool) -> Bool {
-        if inSimulator { return (isSystem(program) || program.hasPrefix("/Volumes/VOLUME/")) && id?.hasPrefix("com.apple.") != false }
+        if isTests(program) { return false }
+        if inSimulator { return (isSystem(program) || program.hasPrefix("/Volumes/VOLUME/")) && id.map { $0.hasPrefix("com.apple.") && !apps.contains($0.lowercased()) } != false }
         return ["/System/", "/usr/libexec/", "/usr/sbin/", "/usr/bin/", "/Library/Apple/"].contains(where: program.hasPrefix) && !program.hasPrefix("/System/Applications/") && !program.contains(".app/Contents/MacOS/")
     }
+
+    /// The start of an app, under each name it can have, and small functions that Swift adds. Different crashes have them in common.
+    private static func saysNothing(_ symbol: String) -> Bool {
+        var name = Substring(symbol)
+        while let start = ["@objc ", "specialized ", "partial apply for ", "merged ", "static "].first(where: name.hasPrefix) { name = name.dropFirst(start.count) }
+        return ["main", "_main", "main()", "$main()"].contains(String(name)) || [".main()", ".$main()"].contains(where: name.hasSuffix)
+            || name.hasPrefix("__debug_") || name.contains("$mainyyFZ") || name.hasPrefix("thunk for ") || name.hasPrefix("outlined ")
+    }
+    /// From "@objc ListTests.testOpen()" or "-[ListTests testOpen]".
+    private static func testName(_ symbol: String) -> String? {
+        for pattern in ["[A-Za-z_][A-Za-z0-9_.]*\\.test[A-Za-z0-9_]*\\(\\)", "(?<=-\\[)[A-Za-z0-9_.]+ test[A-Za-z0-9_]*(?=\\])"] {
+            if let found = symbol.range(of: pattern, options: .regularExpression) { return String(symbol[found]) }
+        }
+        return nil
+    }
     private static func isSystem(_ path: String) -> Bool {
-        ["/usr/", "/System/", "/Library/Developer/", "/Library/Apple/", "/Applications/Xcode"].contains(where: path.hasPrefix) || path.contains("/RuntimeRoot/")
+        ["/usr/", "/System/", "/Library/Developer/", "/Library/Apple/", "/Applications/Xcode"].contains(where: path.hasPrefix) || path.contains("/RuntimeRoot/") || path.contains(".app/Contents/Developer/")
     }
     /// From "com.apple.CoreSimulator.SimDevice.<ID>", or from a path such as …/CoreSimulator/Devices/<ID>/….
     private static func simulator(_ text: String) -> String? {
