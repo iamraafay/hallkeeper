@@ -65,9 +65,14 @@ import XCTest
         try hall.ask(agent(.product, "Notes"), for: [], session: session(3)); try hall.ask(agent(.ci), for: [], session: session(4))
         XCTAssertEqual(running(hall), ["Product, Example", "Builder, Example"])
         XCTAssertEqual(line(hall), ["CI, Example", "Product, Notes"])
-        hall.finish(hall.state.turns[1], result: nil); hall.finish(hall.state.turns[1], result: nil)
+        hall.finish(hall.state.turns[1], result: nil)
+        await eventually("CI") { running(hall) == ["Product, Example", "CI, Example"] }
+        hall.finish(hall.state.turns[1], result: nil)
+        await eventually("over") { hall.state.ending.isEmpty }
+        await hall.refresh()
         XCTAssertEqual(running(hall), ["Product, Example"], "never two at once")
-        do { try await hall.reset("A", for: hall.state.turns[0]); XCTFail("only QA can") } catch { XCTAssertEqual(error.localizedDescription, "Only QA can reset a simulator.") }
+        XCTAssertEqual(line(hall), ["Product, Notes"])
+        do { try await hall.reset("A", in: hall.state.turns[0]); XCTFail("only QA can") } catch { XCTAssertEqual(error.localizedDescription, "Only QA can reset a simulator.") }
     }
 
     // 15
