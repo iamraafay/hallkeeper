@@ -22,6 +22,7 @@ In build order.
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
 | 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2), [step 3](https://github.com/iamraafay/hallkeeper/pull/7) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. The first build to try, [v0.1.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.1.0), has both, and says when Xcode or the simulators are missing. Step 3, agents taking turns, is merged and in [v0.2.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.2.0). [v0.2.1](https://github.com/iamraafay/hallkeeper/releases/tag/v0.2.1) is signed and checked by Apple. QA then found two problems with made-up simulators, [both fixed](https://github.com/iamraafay/hallkeeper/pull/9) in [v0.2.2](https://github.com/iamraafay/hallkeeper/releases/tag/v0.2.2). Raafay chose to skip the test on a real Mac with real simulators, and to find out by using it. Step 5, [crashes](https://github.com/iamraafay/hallkeeper/pull/10), the last one, passed QA with made-up reports |
+| 002 One switch for every Claude agent on the Mac | building | [002](stories/002-whole-mac-block.md) | | | Raafay asked for the block on 2027-01-02. The details wait for Raafay's review. Not part of 0.3.0 |
 
 ## Ideas
 
