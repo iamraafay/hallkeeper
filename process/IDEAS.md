@@ -14,6 +14,7 @@ Approvals and decisions only the owner can make. Remove a line once it's settled
 
 | Since | What's needed | Story or idea |
 |---|---|---|
+| 2027-01-01 | Approve merging the [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | 001 |
 
 ## Stories
 
@@ -21,7 +22,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. The phone page is being built next, before agents take turns |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. The phone page came next, before agents take turns. It passed its checks and waits for approval to merge |
 
 ## Ideas
 
@@ -30,6 +31,9 @@ One line each, before there's a story. Move a line to Stories when its story is 
 | Idea | Status | Why | Added |
 |---|---|---|---|
 | Factory view: stories moving from Builder to CI to QA to approval | idea | See the whole factory working in one place | 2026-12-31 |
+| Slim switch for each simulator, inspired by [SimSlim](https://github.com/MobAI-App/simslim) (MIT). It turns off background services that tests rarely need, and can be undone | idea | Less memory for each simulator, so more can run at once. Push notifications, purchase tests and universal links stop working while it is on, so the switch has to say so. Planned after agents take turns | 2027-01-01 |
+| Pinch on live screens, from the Mac and the phone page, inspired by [AXe Mirror](https://www.axe-cli.com/mirror) | idea | Maps and photos need two fingers. Planned after agents take turns | 2027-01-01 |
+| Look into connecting away from home without Tailscale, as AXe Mirror does | idea | Nothing extra to install. Only to look into: the decision for version 1 is still Tailscale only | 2027-01-01 |
 
 ## Process trials
 
