@@ -14,7 +14,6 @@ Approvals and decisions only the owner can make. Remove a line once it's settled
 
 | Since | What's needed | Story or idea |
 |---|---|---|
-| 2027-01-01 | Approve merging the [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | 001 |
 
 ## Stories
 
@@ -22,7 +21,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. The phone page came next, before agents take turns. It passed its checks and waits for approval to merge |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. Agents taking turns is next. Left to fix: on a sideways iPhone, a very long simulator name pushes the typing field under Safari's bar |
 
 ## Ideas
 
