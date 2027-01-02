@@ -116,7 +116,15 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     func allBuilds() -> [(process: MacProcess, path: String)] { allBuilds(all()).map { ($0.process, path($0.process.pid)) } }
     func children(of pid: Int32) -> Set<MacProcess> { Set(all().values.filter { $0.parent == pid }.map(\.process)) }
 
-    public func strayBuilds() -> Set<MacProcess> { Set(allBuilds(all()).filter { $0.parent == 1 }.map(\.process)) }
+    public func strayBuilds() -> Set<MacProcess> { 
+        let all = all()
+        return Set(allBuilds(all).filter { build in
+            var next = build.parent
+            // The shell that ran it may still be there, without the session above it.
+            while next > 1, ["/sh", "/bash", "/zsh"].contains(where: path(next).hasSuffix) { next = all[next]?.parent ?? 1 }
+            return next == 1
+        }.map(\.process))
+    }
 
     public func stop(_ builds: Set<MacProcess>) async -> Set<MacProcess> {
         // Looked up again right before each signal, so a number that was used again is never hit.

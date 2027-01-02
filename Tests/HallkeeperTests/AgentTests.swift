@@ -201,6 +201,20 @@ import XCTest
         XCTAssertNil(hall.notice)
     }
 
+    /// While a session closes, its build still runs but no longer says whose it is. It was seen before, so it is stopped.
+    func testABuildOutlivesItsSession() async throws {
+        let scene = try await Scene(free), hall = scene.hall, me = session(1), mine = build(11)
+        try hall.ask(agent(.builder), for: [], session: me)
+        scene.processes.running[me] = [mine]
+        await hall.refresh()
+        scene.processes.running[me] = []
+        await hall.refresh()
+        scene.processes.closed.insert(me)
+        await hall.refresh()
+        await eventually("over") { hall.state.ending.isEmpty && hall.state.turns.isEmpty }
+        XCTAssertEqual(scene.processes.stopped, [mine])
+    }
+
     func testBuildsNobodyCanBeSureOfAreLeftAndNamed() async throws {
         let scene = try await Scene(free), hall = scene.hall, me = session(1)
         // Seen before the session went, and one that began in its last moment.

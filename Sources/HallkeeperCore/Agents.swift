@@ -183,8 +183,8 @@ extension Hall {
                 let minutes = minutes(for: turn.agent.role)
                 stop(turn, "its \(minutes) minutes ran out", "Your turn ended because its \(minutes) minutes ran out.")
             } else if let session = turn.session, let index = state.turns.firstIndex(where: { $0.id == turn.id }) {
-                let builds = builds(of: turn, session)
-                // Ones that are over are forgotten, and a change is worth saving.
+                // One seen before stays until it is over. While its session closes, nothing says any more whose it is.
+                let builds = builds(of: turn, session).union((turn.builds ?? []).filter(processes.isOpen))
                 if builds != state.turns[index].builds ?? [] { state.turns[index].builds = builds; save() }
             }
         }
