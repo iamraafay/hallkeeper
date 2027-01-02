@@ -15,6 +15,10 @@ public struct Check {
         case unnamed
         /// Makes or copies a simulator. Nobody may, with or without a turn.
         case making
+        /// Deletes or renames one, or deletes the iOS it needs. Nobody may either.
+        case removing
+        /// Erases one. Only QA may, and only through Hallkeeper, so that it is on record.
+        case erasing
         /// What `simctl` or `xcodebuild` should do is only known when the command runs.
         case hidden
         /// Tests that Xcode may run on copies of the simulator, if the project says so.
@@ -42,6 +46,12 @@ public struct Check {
             If none of them fits, tell the person you work for.
             """
         }
+        if needs.contains(.removing) {
+            return "Blocked: agents never delete or rename a simulator, or delete the iOS it needs, with or without a turn. “\(me) done” gives yours back. If one really has to go, tell the person you work for."
+        }
+        if needs.contains(.erasing) {
+            return "Blocked: nobody erases a simulator directly, with or without a turn. QA can erase one that is part of its turn with “\(me) reset SIMULATOR”. Nobody else can."
+        }
         if needs.contains(.hidden) { return "Blocked: write out in the command itself what simctl or xcodebuild should do, without variables for it." }
         let answer: Answer
         do { answer = try Line.ask(Question(.holding), at: path) } catch {
@@ -53,7 +63,7 @@ public struct Check {
         let names = mine.isEmpty ? "Your turn has no simulator." : "Your turn has " + mine.map { "\($0.name) (\($0.id))" }.joined(separator: " and ") + "."
         for need in needs {
             switch need {
-            case .turn, .making, .hidden: continue
+            case .turn, .making, .removing, .erasing, .hidden: continue
             case .copies: return "Blocked: Xcode may run these tests on copies of the simulator, and nobody makes those. Add this to the command: -parallel-testing-enabled NO"
             case .unnamed: return "Blocked: say which simulator, with its ID written out in the command. \(names)"
             case .simulator(let wanted):
@@ -68,8 +78,8 @@ public struct Check {
         if let command = input["command"] as? String, ["Bash", "Monitor"].contains(tool) || tool.hasPrefix("mcp__terminal__") {
             let commands = Shell.commands(in: command)
             // Such as $(xcrun --find simctl) create.
-            let isMade = command.contains("simctl") && commands.contains { $0.count > 1 && $0[0].isOpen && making.contains($0[1].text) }
-            return (isMade ? [.making] : []) + commands.flatMap(needs)
+            let found = command.contains("simctl") ? commands.compactMap { $0.count > 1 && $0[0].isOpen ? never(Array($0.dropFirst())) : nil } : []
+            return found + commands.flatMap(needs)
         }
         if tool.hasPrefix("mcp__Claude_Code_iOS_Simulator__") {
             if tool.hasSuffix("build") { return [.turn] }
@@ -97,20 +107,44 @@ public struct Check {
     private static let questions: Set = ["-version", "-list", "-showsdks", "-showdestinations", "-showBuildSettings", "-showTestPlans", "-help", "-usage", "-license",
                                          "-checkFirstLaunchStatus", "-runFirstLaunch", "-downloadPlatform", "-resolvePackageDependencies"]
 
-    private static let making: Set = ["create", "clone"]
+    /// What no agent may ask `simctl` for, whatever its turn.
+    private static func never(_ words: [Shell.Word]) -> Need? {
+        switch words.first?.text {
+        case "create", "clone": .making
+        case "delete", "rename", "delete-all": .removing
+        case "runtime": words.contains { $0.text == "delete" } ? .removing : nil
+        case "erase": .erasing
+        default: nil
+        }
+    }
+    /// Programs that take files away, and the place where every simulator is kept.
+    private static let removers: Set = ["rm", "rmdir", "mv", "unlink", "trash"], home = "CoreSimulator/Devices"
     /// Languages that can start a program from a line of their own.
     private static let languages = ["python", "node", "ruby", "perl", "osascript", "swift", "php", "deno", "bun"]
-    /// The same two things, written in another language, such as ["simctl", "create", …].
-    private static let makingInText = #"simctl\b[\s"'`,\[\]()\\]+(create|clone)\b|-parallel-testing-enabled[\s"'`,\\]+YES\b|-(parallel-testing-worker-count|maximum-parallel-testing-workers)\b"#
+    /// The same things, written in another language, such as ["simctl", "create", …].
+    private static func never(in text: String) -> [Need] {
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        let simctl = #"simctl\b[\s"'`,\[\]()\\]+"#
+        return (has(simctl + #"(create|clone)\b"#) || has(copies) ? [.making] : [])
+            + (has(simctl + #"(delete|rename|runtime[\s"'`,\\]+delete)\b"#) ? [.removing] : []) + (has(simctl + #"erase\b"#) ? [.erasing] : [])
+    }
+    private static let copies = #"-parallel-testing-enabled[\s"'`,\\]+YES\b|-(parallel-testing-worker-count|maximum-parallel-testing-workers)\b"#
 
     private static func needs(_ command: [Shell.Word]) -> [Need] {
         guard let first = command.first else { return [] }
         let rest = Array(command.dropFirst()), program = Shell.program(first)
         if languages.contains(where: program.hasPrefix) {
-            return rest.contains { $0.text.range(of: makingInText, options: .regularExpression) != nil } ? [.making] : []
+            return rest.flatMap { never(in: $0.text) }
         }
         switch program {
-        case "idb": return rest.first.map { making.contains($0.text) } == true ? [.making] : []
+        case "idb":
+            // Its own options may come first, some with a value.
+            return rest.prefix(4).compactMap { ["runtime", "rename"].contains($0.text) ? nil : never([$0]) }
+        case "fastlane", "snapshot":
+            // Deletes every simulator and makes new ones.
+            return rest.contains { $0.text == "reset_simulators" } ? [.making, .removing] : []
+        case _ where removers.contains(program), "find":
+            return rest.contains { $0.text.contains(home) } && (program != "find" || rest.contains { $0.text == "-delete" }) ? [.removing] : []
         case "maestro": return rest.contains { $0.text == "start-device" } ? [.making] : []
         case "simctl": return simctl(rest)
         case "xcodebuild": return xcodebuild(rest)
@@ -130,7 +164,7 @@ public struct Check {
         while let option = rest.first, option.text.hasPrefix("-") { rest = rest.dropFirst(["--set", "--profiles"].contains(option.text) ? 2 : 1) }
         guard let action = rest.popFirst() else { return [] }
         if action.isOpen { return [.hidden] }
-        if making.contains(action.text) { return [.making] }
+        if let never = never([action] + rest) { return [never] }
         if harmless.contains(action.text) { return [] }
         // The first thing after the action that isn't an option.
         while let option = rest.first, option.text.hasPrefix("-") { rest = rest.dropFirst(["-a", "--arch"].contains(option.text) ? 2 : 1) }

@@ -83,7 +83,7 @@ Put this in the project's own `.claude/settings.json`. Hallkeeper never changes 
 
 Claude Code then asks Hallkeeper before each of these. Without a turn, it refuses a command that starts or uses a simulator or builds with Xcode, and tells the agent how to ask. With a turn, it refuses simulators that aren't part of it.
 
-Creating or copying a simulator is always refused, with or without a turn: agents use one from the list. Xcode can also make copies to run tests side by side, so tests need `-parallel-testing-enabled NO`. Everything else goes on as before. `"onFailure": "block"` needs Claude Code 2.1.295 or later.
+Creating, copying, deleting or renaming a simulator is always refused, with or without a turn: agents use one from the list. So is erasing one directly. QA erases one of its own with `hallkeeper reset`, which puts it on record. Xcode can also make copies to run tests side by side, so tests need `-parallel-testing-enabled NO`. Everything else goes on as before. `"onFailure": "block"` needs Claude Code 2.1.295 or later.
 
 **To undo it,** delete that entry. Do this before you delete or move Hallkeeper: while the entry points to a command that isn't there, Claude Code blocks every shell command in the project.
 

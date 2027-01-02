@@ -29,7 +29,7 @@ public struct Command {
           add SIMULATOR      Put one that is already on this Mac on the list. Use its name or ID.
           remove SIMULATOR   Take one off the list. It isn't deleted.
 
-        Never create or copy a simulator. Hallkeeper starts yours and shuts them down. Use them by the ID you are given.
+        Never create, copy, delete, rename or erase a simulator yourself. Hallkeeper starts yours and shuts them down. Use them by the ID you are given.
         A turn ends when you give it back, when its time is up, or when your session closes.
         With more than one turn in a session, say which with --role, --project and --story.
 

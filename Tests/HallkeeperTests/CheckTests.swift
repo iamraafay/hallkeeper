@@ -42,7 +42,7 @@ import XCTest
         XCTAssertEqual(bash("xcrun simctl boot 'Long Name'"), [.simulator("Long Name")])
         XCTAssertEqual(bash("/Applications/Xcode.app/Contents/Developer/usr/bin/simctl launch --console A com.example.a"), [.simulator("A")])
         XCTAssertEqual(bash("xcrun simctl spawn -a arm64 A log stream"), [.simulator("A")])
-        XCTAssertEqual(bash("xcrun simctl io booted screenshot a.png"), [.unnamed]); XCTAssertEqual(bash("xcrun simctl shutdown all"), [.unnamed]); XCTAssertEqual(bash("xcrun simctl delete unavailable"), [.unnamed])
+        XCTAssertEqual(bash("xcrun simctl io booted screenshot a.png"), [.unnamed]); XCTAssertEqual(bash("xcrun simctl shutdown all"), [.unnamed])
         XCTAssertEqual(bash("xcrun simctl --set /tmp/x boot A"), [.simulator("A")])
         XCTAssertEqual(bash("for d in A B; do xcrun simctl boot $d; done"), [.unnamed])
         XCTAssertEqual(bash("xcrun simctl list -j | jq -r .id | xargs -n1 xcrun simctl boot"), [.unnamed])
@@ -69,6 +69,32 @@ import XCTest
         // Reading, and words that only look like it.
         for command in ["xcrun simctl list", "xcrun simctl help create", "git clone https://example.com/simctl", "$GIT clone a", "echo 'xcrun simctl create A'", "echo 'xcrun simctl create A' | grep simctl", "grep -r 'simctl create' .", "echo ls | sh",
                         "cat <<EOF\nxcrun simctl create A\nEOF", "cat <<EOF | grep a\nxcrun simctl create A\nEOF", "git commit -m 'Never run simctl create'", "python3 -c 'print(1)'", "find . -name simctl", "swift test", "npm create vite"] {
+            XCTAssertEqual(bash(command), [], command)
+        }
+    }
+
+    /// A turn lends a simulator. It never lets an agent delete, rename or erase one.
+    func testDeletingRenamingAndErasing() {
+        func forms(_ action: String) -> [String] {
+            let words = action.split(separator: " ").map { "'\($0)'" }.joined(separator: ", ")
+            return ["xcrun simctl \(action)", "/X/usr/bin/simctl \(action)", "xcrun simctl --set /tmp/x \(action)", "sh -c 'xcrun simctl \(action)'", "eval \"xcrun simctl \(action)\"", "bash <<EOF\nxcrun simctl \(action)\nEOF",
+                    "echo 'xcrun simctl \(action)' | sh", "S='xcrun simctl'; $S \(action)", "$(xcrun --find simctl) \(action)", "x=$(xcrun simctl \(action))", "xcrun simctl boot A && xcrun simctl \(action)",
+                    "find . -name a -exec xcrun simctl \(action) \\;", "cat a | xargs xcrun simctl \(action)", "echo \(action) | xargs xcrun simctl", "python3 -c \"run(['xcrun', 'simctl', \(words)])\"",
+                    "python3 - <<'EOF'\nrun(['xcrun', 'simctl', \(words)])\nEOF", "osascript -e 'do shell script \"xcrun simctl \(action)\"'", "node -e 'x(\"xcrun simctl \(action)\")'"]
+        }
+        for action in ["delete A", "delete \(id)", "delete unavailable", "delete all", "rename A B", "runtime delete all"] {
+            for command in forms(action) { XCTAssertTrue(bash(command).contains(.removing), "\(command): \(bash(command))") }
+        }
+        for action in ["erase A", "erase \(id)", "erase all"] {
+            for command in forms(action) { XCTAssertTrue(bash(command).contains(.erasing), "\(command): \(bash(command))") }
+        }
+        for command in ["idb delete A", "idb delete-all", "idb --log DEBUG delete A", "fastlane snapshot reset_simulators --force", "bundle exec fastlane snapshot reset_simulators", "rm -rf ~/Library/Developer/CoreSimulator/Devices/\(id)",
+                        "mv \"$HOME/Library/Developer/CoreSimulator/Devices\" /tmp", "find ~/Library/Developer/CoreSimulator/Devices -name A -delete"] {
+            XCTAssertTrue(bash(command).contains(.removing), "\(command): \(bash(command))")
+        }
+        XCTAssertEqual(bash("idb erase A"), [.erasing])
+        for command in ["xcrun simctl help delete", "xcrun simctl help erase", "xcrun simctl runtime list", "git branch -d delete", "$GIT rename a b", "echo 'xcrun simctl delete A'", "grep -r 'simctl erase' .", "rm -rf build", "mv a b",
+                        "find . -name '*.o' -delete", "ls ~/Library/Developer/CoreSimulator/Devices", "find ~/Library/Developer/CoreSimulator/Devices -name A", "idb list-targets", "python3 -c 'print(\"erase\")'", "fastlane test"] {
             XCTAssertEqual(bash(command), [], command)
         }
     }
@@ -119,6 +145,11 @@ import XCTest
         try hall.ask(Agent(role: .qa, project: "Example"), for: ["A"], session: me)
         let (build, mine, named, others, unclear) = (await reason(scene, "xcodebuild build"), await reason(scene, "xcrun simctl launch '\(a)' x"), await reason(scene, "xcrun simctl launch a x"), await reason(scene, "xcrun simctl boot B"), await reason(scene, "xcrun simctl io booted screenshot x"))
         let (during, copies) = (await reason(scene, "xcrun simctl clone A C"), await reason(scene, "xcodebuild test -destination name=A"))
+        // The turn is QA's and A is part of it, and still none of these may pass.
+        let (delete, rename, erase) = (await reason(scene, "xcrun simctl delete A"), await reason(scene, "xcrun simctl rename A B"), await reason(scene, "xcrun simctl erase '\(a)'"))
+        XCTAssertEqual(delete, "Blocked: agents never delete or rename a simulator, or delete the iOS it needs, with or without a turn. “hallkeeper done” gives yours back. If one really has to go, tell the person you work for.")
+        XCTAssertEqual(rename, delete)
+        XCTAssertEqual(erase, "Blocked: nobody erases a simulator directly, with or without a turn. QA can erase one that is part of its turn with “hallkeeper reset SIMULATOR”. Nobody else can.")
         XCTAssertEqual(during, made, "a turn changes nothing"); XCTAssertTrue(copies?.contains("-parallel-testing-enabled NO") == true, copies ?? "")
         XCTAssertNil(build); XCTAssertNil(mine); XCTAssertNil(named)
         XCTAssertEqual(others, "Blocked: “B” isn't part of your turn. Your turn has A (\(a)). For another one, give this turn back with “hallkeeper done” and ask again.")

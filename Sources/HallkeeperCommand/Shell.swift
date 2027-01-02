@@ -172,7 +172,7 @@ struct Shell {
     private static let starters: [String: Set<String>] = [
         "sudo": ["-u", "-g", "-h", "-p", "-C", "-r", "-t"], "env": ["-u", "-S", "-P", "-C"], "nice": ["-n"], "caffeinate": ["-t", "-w"],
         "arch": ["-arch", "-e", "-d"], "xcrun": ["--sdk", "-sdk", "--toolchain", "-toolchain"], "timeout": ["-s", "-k", "--signal", "--kill-after"],
-        "gtimeout": ["-s", "-k", "--signal", "--kill-after"], "stdbuf": ["-i", "-o", "-e"], "setsid": [], "script": ["-t", "-F"],
+        "gtimeout": ["-s", "-k", "--signal", "--kill-after"], "stdbuf": ["-i", "-o", "-e"], "setsid": [], "bundle": [], "script": ["-t", "-F"],
     ]
     private static let shells: Set = ["sh", "bash", "zsh", "dash", "ksh"]
 
@@ -208,6 +208,7 @@ struct Shell {
                 for (index, word) in zip(rest.indices, rest) where ["-exec", "-execdir", "-ok", "-okdir"].contains(word.text) {
                     add(rest[(index + 1)...].prefix { ![";", "+"].contains($0.text) }.map { $0.text.contains("{}") ? Word(text: $0.text, isOpen: true) : $0 })
                 }
+                if rest.contains(where: { $0.text == "-delete" }) { commands.append(Array(rest)) }
                 return
             }
             if name == "xargs" || name == "parallel" {
