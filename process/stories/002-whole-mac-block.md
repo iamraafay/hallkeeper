@@ -12,7 +12,7 @@ Today each project has to add Hallkeeper's check to its own settings, and its ag
 ### The switch
 
 1. **Off until Raafay turns it on.** Settings has one switch for it. Installing, updating or opening Hallkeeper never turns it on or changes Claude Code's settings. Agents have no command for it.
-2. **It says what it does first.** Before it is turned on, Settings says that it covers every Claude Code session on this Mac, that it needs an administrator's password, that it also turns off Claude's own simulator tools in the Claude desktop app, that Raafay can still use that app's simulator pane, and that the desktop app has to be quit and opened again to notice.
+2. **It says what it does first.** Before it is turned on, Settings says that it covers every Claude Code session on this Mac, that it needs an administrator's password, that it also checks Xcode's agent tools and computer use in the Simulator, that it turns off Claude's own simulator tools in the Claude desktop app, that Raafay can still use that app's simulator pane, and that the desktop app has to be quit and opened again to notice.
 3. **macOS asks for the password.** Hallkeeper never sees it. If Raafay cancels, or something fails, nothing has changed, the switch shows the truth and a line says why.
 4. **It needs a simulator on the list.** While the list is empty, the switch can't be turned on, and a line says why. If the list becomes empty later, the switch stays as it is and can still be turned off.
 5. **Only its own files.** It adds one file of its own to Claude Code's settings for the whole Mac, and never changes or removes anyone else's. Turning it off removes everything it added.
@@ -37,7 +37,7 @@ Today each project has to add Hallkeeper's check to its own settings, and its ag
 
 ### Claude's other ways to a simulator
 
-21. **Xcode's own agent tools.** A tool that only builds is treated like a typed build. One that operates a device needs a turn with a simulator. One that runs the app or its tests goes where Xcode is set to, which Hallkeeper can't see. So it never gets an automatic turn: the agent is told to ask for one itself, with the simulator Xcode is set to, or with none for the Mac. Tools that only read are let through.
+21. **Xcode's own agent tools.** A tool that only builds is treated like a typed build. One that operates a device needs a turn with a simulator. One that runs the app or its tests goes where Xcode is set to, which Hallkeeper can't see. So it needs a turn the agent asked for itself, and an automatic one, for example from a build, doesn't count: the agent is told to ask for one itself, with the simulator Xcode is set to, or with none for the Mac. Tools that only read are let through.
 22. **Computer use.** A step that names the Simulator app or Device Hub needs a turn with a simulator, and never gets an automatic one. Computer use in other apps is never stopped for lack of a turn.
 23. **The Claude desktop app's simulator tools.** They are turned off with the switch. If they are still there, the check covers them too: only on a simulator the agent holds, named in the call.
 
@@ -45,7 +45,7 @@ Today each project has to add Hallkeeper's check to its own settings, and its ag
 
 24. **Closed.** Commands that need a turn are stopped, and the agent is told to ask Raafay to open Hallkeeper. Everything else goes on.
 25. **Missing, broken or being updated.** The same. The part that checks is kept outside the app, so deleting the app never stops an agent's other commands. It belongs to the administrator, so an agent can't change it without the password. The settings never point to a part that isn't there, also halfway through turning the switch on or off.
-26. **The check itself fails.** If the part outside the app can't start or takes too long itself, the command is stopped, not let through.
+26. **A broken check never stops other work.** If any part of the check is missing, damaged, crashes or takes too long, only commands that look like simulator or Xcode work are stopped. Everything else goes ahead, in every session. A small filter in the settings entry itself decides this, so it needs no other file. If even that filter fails, the command goes ahead, and Settings says that the block isn't working and offers to repair it.
 27. **Quick.** A command that has nothing to do with simulators or Xcode isn't noticeably slower, and Hallkeeper isn't asked about it.
 28. **Side by side.** A project that still has its own entry works as before, with one turn and no message twice.
 
@@ -57,7 +57,7 @@ Today each project has to add Hallkeeper's check to its own settings, and its ag
 
 ## Known limits
 
-- Claude Code before 2.1.295 doesn't know the instruction to stop a command when the check itself fails. There, the command goes ahead in that case. Everything else works.
+- If the filter in the settings entry fails itself, a simulator command can get through. Stopping everything instead could block every Claude session on the Mac.
 - With computer use, only a step that names the Simulator app is seen. A later click that names no app isn't, and Hallkeeper can't tell which simulator it is for.
 - If Xcode is set to another simulator than the one an agent said, Hallkeeper doesn't stop it. That simulator shows as “outside the line”.
 - A script that starts a simulator isn't seen when its command doesn't say so. Neither are agents that aren't Claude.
