@@ -11,9 +11,11 @@ struct Shell {
 
     private(set) var commands: [[Word]] = []
     private var variables: [String: String] = [:]
+    private var aliases: [String: String] = [:], expanded = 0
     private var depth = 0
-    /// What goes into the next command through a pipe, as far as it is known.
-    private var piped: String?
+    /// What goes into the next command through a pipe, as far as it is known. `isExact` is false when something
+    /// in between, such as sed, may have changed it.
+    private var piped: (text: String, isExact: Bool)?
 
     static func commands(in text: String) -> [[Word]] {
         var shell = Shell()
@@ -28,6 +30,7 @@ struct Shell {
         defer { depth -= 1 }
         var words: [Word] = [], word: Word?
         var skipsNext = false // The file after > or <.
+        var wantsString = false, string: String? // What comes after <<<.
         var heredocs: [String] = [], wantsHeredoc = false
         var index = 0
 
@@ -36,6 +39,7 @@ struct Shell {
             guard let done = word else { return }
             word = nil
             if wantsHeredoc { heredocs.append(done.text); wantsHeredoc = false }
+            else if wantsString { string = done.text; wantsString = false }
             else if skipsNext { skipsNext = false } else { words.append(done) }
         }
         func add(_ text: String) { word = Word(text: (word?.text ?? "") + text, isOpen: word?.isOpen ?? false) }
@@ -56,18 +60,22 @@ struct Shell {
             return Array(found.dropFirst())
         }
 
-        /// A command that waits for the text of its here-document.
-        var waiting: [Word]?
+        /// Commands that wait for the text of a here-document: the one it is for, and those it is piped through.
+        var waiting: [[Word]] = [], isPiped = false
         func endCommand(_ shell: inout Shell, isPipe: Bool = false) {
             endWord()
-            skipsNext = false; wantsHeredoc = false
-            if !heredocs.isEmpty, waiting == nil { waiting = words }
-            let text = shell.piped
+            skipsNext = false; wantsHeredoc = false; wantsString = false
+            if !heredocs.isEmpty, waiting.isEmpty || isPiped { waiting.append(words) }
+            isPiped = isPipe
+            let given = string.map { ($0, true) } ?? shell.piped
+            string = nil
             shell.piped = nil
-            shell.add(words, input: text)
-            // Only what these two write is known beforehand.
-            if isPipe, let first = words.first, ["echo", "printf"].contains(Self.program(first)) {
-                shell.piped = words.dropFirst().filter { !$0.text.hasPrefix("-") }.map(\.text).joined(separator: " ").replacingOccurrences(of: "\\n", with: "\n")
+            shell.add(words, input: given?.0, isExact: given?.1 ?? true)
+            if isPipe, let first = words.first.map(Self.program) {
+                // Only what these two write is known beforehand. Others may pass on what they were given.
+                if ["echo", "printf"].contains(first) {
+                    shell.piped = (words.dropFirst().filter { !$0.text.hasPrefix("-") }.map(\.text).joined(separator: " ").replacingOccurrences(of: "\\n", with: "\n"), true)
+                } else if let given { shell.piped = (given.0, given.1 && ["cat", "tee"].contains(first)) }
             }
             words = []
         }
@@ -130,7 +138,7 @@ struct Shell {
                 while !heredocs.isEmpty {
                     let end = heredocs.removeFirst()
                     var lines: [String] = []
-                    defer { if let waiting { self.add(waiting, input: lines.joined(separator: "\n"), isHeredoc: true) } }
+                    defer { for (place, one) in waiting.enumerated() { self.add(one, input: lines.joined(separator: "\n"), isExact: place == 0, isHeredoc: true) } }
                     while index + 1 < text.count {
                         var line = ""
                         while let next = at(1), next != "\n" { line.append(next); index += 1 }
@@ -139,7 +147,7 @@ struct Shell {
                         lines.append(line)
                     }
                 }
-                waiting = nil
+                waiting = []
             case "<" where at(1) == "(", ">" where at(1) == "(":
                 index += 1
                 read(inside("(", ")"))
@@ -149,6 +157,9 @@ struct Shell {
                 if next == "<", at(1) == "<", at(2) != "<" {
                     index += at(2) == "-" ? 2 : 1
                     wantsHeredoc = true
+                } else if next == "<", at(1) == "<" {
+                    index += 2
+                    wantsString = true
                 } else {
                     while let after = at(1), "<>&|".contains(after) { index += 1 }
                     skipsNext = true
@@ -167,18 +178,62 @@ struct Shell {
 
     // MARK: Looking through the programs that only start another one
 
-    private static let keywords: Set = ["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "command", "builtin", "exec", "nohup", "export", "local", "declare", "readonly", "noglob", "fi", "done", "esac"]
+    private static let keywords: Set = ["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "command", "builtin", "exec", "nohup", "export", "local", "declare", "readonly", "noglob", "function", "coproc", "fi", "done", "esac"]
     /// Each with its options that take a value.
     private static let starters: [String: Set<String>] = [
         "sudo": ["-u", "-g", "-h", "-p", "-C", "-r", "-t"], "env": ["-u", "-S", "-P", "-C"], "nice": ["-n"], "caffeinate": ["-t", "-w"],
         "arch": ["-arch", "-e", "-d"], "xcrun": ["--sdk", "-sdk", "--toolchain", "-toolchain"], "timeout": ["-s", "-k", "--signal", "--kill-after"],
-        "gtimeout": ["-s", "-k", "--signal", "--kill-after"], "stdbuf": ["-i", "-o", "-e"], "setsid": [], "bundle": [], "script": ["-t", "-F"],
+        "gtimeout": ["-s", "-k", "--signal", "--kill-after"], "stdbuf": ["-i", "-o", "-e"], "setsid": [], "bundle": [], "unbuffer": [], "fvm": [], "ionic": [], "npx": ["-p", "--package"], "bunx": [], "yarn": [], "pnpm": [], "dlx": [], "script": ["-t", "-F"],
     ]
     private static let shells: Set = ["sh", "bash", "zsh", "dash", "ksh"]
 
+    /// What is left after the options. The letters are those that take a value, as in "-s one" or "-dms one".
+    private static func afterOptions(_ words: ArraySlice<Word>, _ valued: String) -> ArraySlice<Word> {
+        var rest = words
+        while let option = rest.first?.text, option.hasPrefix("-"), option.count > 1 {
+            rest = rest.dropFirst()
+            if option == "--" { break }
+            if !option.hasPrefix("--"), let index = option.dropFirst().firstIndex(where: valued.contains), option.index(after: index) == option.endIndex { rest = rest.dropFirst() }
+        }
+        return rest
+    }
+    /// For a program that takes a command either as one text or word by word.
+    private mutating func run(_ words: ArraySlice<Word>) {
+        if words.count == 1 { read(Array(words.first!.text)) } else { add(Array(words)) }
+    }
+
+    /// The commands of tmux that start something, by both names, with their options that take a value.
+    private static let tmux: [String: String] = [
+        "new-session": "sntcxyeFf", "new": "sntcxyeFf", "new-window": "ceFnt", "neww": "ceFnt", "split-window": "ceFltp", "splitw": "ceFltp", "respawn-pane": "cet", "respawnp": "cet",
+        "respawn-window": "cet", "respawnw": "cet", "run-shell": "dct", "run": "dct", "pipe-pane": "t", "pipep": "t", "display-popup": "bcdehsStTwxy", "popup": "bcdehsStTwxy",
+        "if-shell": "t", "if": "t", "send-keys": "tNc", "send": "tNc",
+    ]
+    private mutating func tmux(_ words: ArraySlice<Word>) {
+        for part in Self.afterOptions(words, "LSfcT").split(whereSeparator: { $0.text == ";" }) {
+            guard let name = part.first?.text, let valued = Self.tmux[name] else { continue }
+            let rest = Self.afterOptions(part.dropFirst(), valued)
+            if name.hasPrefix("send") { typed(rest) } else if name.hasPrefix("if") { for word in rest { read(Array(word.text)) } } else { run(rest) }
+        }
+    }
+    private mutating func screen(_ words: ArraySlice<Word>) {
+        if let index = words.firstIndex(where: { $0.text == "-X" }) {
+            let rest = words[(index + 1)...]
+            if rest.first?.text == "stuff" { typed(rest.dropFirst()) } else if ["screen", "exec"].contains(rest.first?.text) { run(rest.dropFirst()) }
+            return
+        }
+        // To look at one, or to go back to it.
+        guard !words.prefix(while: { $0.text.hasPrefix("-") }).contains(where: { ["-ls", "-list", "-wipe"].contains($0.text) || !$0.text.hasPrefix("-S") && $0.text.contains { "rRx".contains($0) } }) else { return }
+        run(Self.afterOptions(words, "SceghpstT"))
+    }
+    /// Typed into another shell.
+    private mutating func typed(_ words: ArraySlice<Word>) {
+        let text = words.map { ["Enter", "KPEnter", "C-m", "C-j"].contains($0.text) ? "\n" : $0.text }.joined(separator: " ")
+        read(Array(["\\n", "\\r", "\\015", "^M"].reduce(text) { $0.replacingOccurrences(of: $1, with: "\n") }))
+    }
+
     /// `input` is what the command reads, if that is known. Shells run it, and other languages too.
     /// The command itself was added already when its here-document comes.
-    private mutating func add(_ command: [Word], input: String? = nil, isHeredoc: Bool = false) {
+    private mutating func add(_ command: [Word], input: String? = nil, isExact: Bool = true, isHeredoc: Bool = false) {
         var rest = command[...]
         while let first = rest.first {
             if let equals = first.text.firstIndex(of: "="), equals != first.text.startIndex,
@@ -190,12 +245,42 @@ struct Shell {
             let name = Self.program(first)
             // Two words from one variable.
             if name.contains(" ") { rest = first.text.split(separator: " ").map { Word(text: String($0)) } + rest.dropFirst(); continue }
+            if let text = aliases[name], !isHeredoc, expanded < 100 {
+                expanded += 1
+                // Without itself, as in alias ls='ls -l'.
+                aliases[name] = nil
+                defer { aliases[name] = text }
+                var inner = Shell()
+                inner.read(Array(text))
+                for one in inner.commands.dropLast() { add(one) }
+                return add((inner.commands.last ?? []) + rest.dropFirst())
+            }
+            if name == "alias" {
+                for word in rest.dropFirst() {
+                    guard let equals = word.text.firstIndex(of: "="), !isHeredoc else { continue }
+                    let text = String(word.text[word.text.index(after: equals)...])
+                    aliases[String(word.text[..<equals])] = text
+                    read(Array(text))
+                }
+                return
+            }
+            if name == "function" || name == "coproc" && rest.dropFirst(2).first?.text == "{" { rest = rest.dropFirst(2); continue }
             if Self.keywords.contains(name) { rest = rest.dropFirst(); while name != "!", rest.first?.text.hasPrefix("-") == true { rest = rest.dropFirst() }; continue }
             if let valued = Self.starters[name] {
                 rest = rest.dropFirst()
                 while let option = rest.first, option.text.hasPrefix("-") { rest = rest.dropFirst(valued.contains(option.text) ? 2 : 1) }
                 if name == "timeout" || name == "gtimeout" || name == "script" { rest = rest.dropFirst() }
                 continue
+            }
+            if ["trap", "tmux", "screen", "watch"].contains(name) {
+                guard !isHeredoc else { return }
+                switch name {
+                case "trap": if let text = rest.dropFirst().first(where: { $0.text != "--" })?.text, text != "-" { read(Array(text)) }
+                case "tmux": tmux(rest.dropFirst())
+                case "screen": screen(rest.dropFirst())
+                default: run(Self.afterOptions(rest.dropFirst(), "nqs"))
+                }
+                return
             }
             if name == "eval" { return read(Array(rest.dropFirst().map(\.text).joined(separator: " "))) }
             if Self.shells.contains(name), let flag = rest.firstIndex(where: { $0.text.hasPrefix("-") && !$0.text.hasPrefix("--") && $0.text.contains("c") }) {
@@ -215,7 +300,7 @@ struct Shell {
                 // What it adds at the end comes from somewhere else.
                 guard let start = rest.dropFirst().firstIndex(where: { ["xcrun", "simctl", "xcodebuild", "sh", "bash", "zsh"].contains(Self.program($0)) }) else { return }
                 let given = rest[start...].map { $0.text.contains("{}") ? Word(text: $0.text, isOpen: true) : $0 }
-                let added = input.map { $0.split(whereSeparator: \.isWhitespace).map { Word(text: String($0)) } }
+                let added = (isExact ? input : nil).map { $0.split(whereSeparator: \.isWhitespace).map { Word(text: String($0)) } }
                 return add(given + (given == Array(rest[start...]) ? added ?? [Word(text: "…", isOpen: true)] : []))
             }
             if isHeredoc, !Self.readsText(name) { return }
