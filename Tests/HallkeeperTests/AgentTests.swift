@@ -186,6 +186,26 @@ import XCTest
         await eventually("it runs for the next one") { hall.simulator(scene.id("A"))?.state == .running }
     }
 
+    /// The same, without the app looking again: the end of the start is enough. Also when it is started again or reset.
+    func testEndingWhileItStartsNeedsNoOtherLook() async throws {
+        for work in ["begin", "restart", "reset"] {
+            let scene = try await Scene(free), hall = scene.hall
+            if work == "begin" { scene.host.delay = .milliseconds(200) }
+            try hall.ask(agent(.qa), for: ["A"], session: session(1))
+            let turn = hall.state.turns[0]
+            if work != "begin" {
+                await eventually("it runs") { !hall.isStarting(turn) && hall.simulator(scene.id("A"))?.state == .running }
+                scene.host.delay = .milliseconds(200)
+                Task { work == "restart" ? try await hall.restart("A", in: turn) : try await hall.reset("A", in: turn) }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(hall.isStarting(turn), work)
+            hall.finish(turn, result: nil)
+            try await eventually("A is off after \(work)") { try await scene.state("A") == .shutDown && hall.state.leaving.isEmpty && !hall.isStarting(turn) }
+            XCTAssertEqual(scene.status("A"), .free, work); XCTAssertNil(hall.notice, work)
+        }
+    }
+
     /// Its builds are stopped first. Only ones that began in this turn, and only its own.
     func testBuildsEndWithTheTurn() async throws {
         let scene = try await Scene(free), hall = scene.hall, me = session(1)

@@ -117,10 +117,17 @@ extension Hall {
 
     // MARK: An agent's simulators
 
-    /// Does something slow with a simulator of a turn. If the turn ends meanwhile, `finishLeaving` shuts it down afterwards.
+    /// Does something slow with a simulator of a turn. If the turn ends meanwhile, it is shut down right afterwards.
     private func run(_ id: String, _ work: () async throws -> Void) async throws {
         guard starting.insert(id).inserted else { throw HallError("\(name(of: id)) is still starting.") }
-        defer { starting.remove(id) }
+        defer {
+            starting.remove(id)
+            if state.leaving.contains(id) {
+                // It may have got halfway, whatever was last seen. Shutting down one that is off does no harm.
+                set(id, .running)
+                Task { await finishLeaving(id) }
+            }
+        }
         changes += 1
         do {
             try await work()
@@ -248,6 +255,8 @@ extension Hall {
             notice = text
         }
         changed()
+        // Whoever stopped the builds, its simulators can go now.
+        for id in turn.simulators { await finishLeaving(id) }
         beginTurns()
     }
 
