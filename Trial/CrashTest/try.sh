@@ -7,22 +7,29 @@ app=$PWD/../build/CrashTest.app; windows=$PWD/../build/windows; reports=~/Librar
 seen() { "$windows" | grep -E "UserNotificationCenter|Problem Reporter|ReportCrash" | tr '\n' ' '; }
 restart() { launchctl kickstart -k "gui/$(id -u)/com.apple.ReportCrash"; }
 crash() { # label
-  killall -9 UserNotificationCenter 2>/dev/null; sleep 3
+  killall -9 UserNotificationCenter 2>/dev/null; sleep "${pause:-3}"
   local before; before=$(seen); local n; n=$(ls $reports | grep -c CrashTest)
   local t=$SECONDS report=- window=-
   open -n "$app"
-  for _ in $(seq 60); do
+  for _ in $(seq 50); do
     [ "$report" = - ] && [ "$(ls $reports | grep -c CrashTest)" -gt "$n" ] && report=$((SECONDS-t))
     [ "$window" = - ] && [ "$(seen)" != "$before" ] && window="$((SECONDS-t)) $(seen)"
     sleep 0.5
   done
   echo "$1 | setting: $(defaults read com.apple.CrashReporter DialogType 2>/dev/null || echo absent) | left from before: ${before:-nothing} | report after: $report | window after: $window"
 }
-echo "== untouched, four times"; for i in 1 2 3 4; do crash "untouched $i"; done
-echo "== restart only"; restart; for i in 1 2 3; do crash "restarted $i"; done
-echo "== none"; defaults write com.apple.CrashReporter DialogType none; restart; for i in 1 2; do crash "none $i"; done
-echo "== deleted"; defaults delete com.apple.CrashReporter DialogType; restart; for i in 1 2 3 4; do crash "deleted $i"; done
-echo "== fresh app name"
-sed -i '' 's/crashtest</crashtesttwo</' ../build/CrashTest.app/Contents/Info.plist
-for i in 1 2; do crash "new id $i"; done
-launchctl print "gui/$(id -u)/com.apple.ReportCrash" | grep -E "state|runs|throttl|exit"
+xcrun swiftc -swift-version 5 prefs.swift -o ../build/prefs; prefs=$PWD/../build/prefs
+crash "first"
+for round in 1 2 3; do
+  echo "== round $round: from inside an app, 3 s after the restart"
+  "$prefs" none >/dev/null; restart; crash "app none"
+  "$prefs" >/dev/null; restart; crash "app removed"
+  echo "== round $round: from inside an app, at once"
+  pause=0
+  "$prefs" none >/dev/null; restart; crash "app none, at once"
+  "$prefs" >/dev/null; restart; crash "app removed, at once"; crash "the next one"
+  echo "== round $round: with defaults, at once"
+  defaults write com.apple.CrashReporter DialogType none; restart; crash "defaults none, at once"
+  defaults delete com.apple.CrashReporter DialogType; restart; crash "defaults removed, at once"; crash "the next one"
+  pause=3
+done
