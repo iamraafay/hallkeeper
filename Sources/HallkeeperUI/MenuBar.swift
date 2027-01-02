@@ -37,7 +37,7 @@ import SwiftUI
         popover.contentViewController = hosting
         popover.behavior = .transient
         popover.delegate = self
-        item?.button?.image = NSImage(systemSymbolName: "key.fill", accessibilityDescription: nil)
+        item?.button?.image = MenuBarKey.image
         item?.button?.imagePosition = .imageLeading
         item?.button?.target = self
         item?.button?.action = #selector(toggle)
