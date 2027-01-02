@@ -139,7 +139,7 @@ struct LiveWindowView: View {
             buttons(row)
         }
         .padding(16)
-        .alert(model.question?.title ?? "", isPresented: Binding { model.question != nil } set: { if !$0 { model.question = nil } }, presenting: model.question) { question in
+        .alert(model.question?.title ?? "", isPresented: Binding { model.question != nil && !staysHidden } set: { if !$0 { model.question = nil } }, presenting: model.question) { question in
             Button("Take Control", role: .destructive) { model.confirm(question) }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.message) }

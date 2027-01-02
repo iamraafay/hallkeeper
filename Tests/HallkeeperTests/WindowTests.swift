@@ -131,6 +131,18 @@ import XCTest
         XCTAssertEqual(scene.status("A"), .free)
     }
 
+    /// macOS shows a window by itself to ask a question on it, also one that was never opened.
+    func testAQuestionShowsNothingEither() async throws {
+        try await open()
+        bar.windows.show(scene.id("D"))
+        await eventually("picture") { model("D")?.hasPicture == true }
+        model("D")?.ask()
+        await settle(0.7)
+        XCTAssertNotNil(model("D")?.question); XCTAssertEqual(live("D")?.isVisible, false)
+        model("D")?.confirm(try XCTUnwrap(model("D")?.question))
+        await eventually("yours") { scene.status("D") == .yours }
+    }
+
     func testMouseAndKeysReachYours() async throws {
         try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}]}"#)
         bar.windows.show(scene.id("A"))

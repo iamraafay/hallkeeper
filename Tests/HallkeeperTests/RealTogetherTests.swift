@@ -25,7 +25,8 @@ import XCTest
     func testRealRotate() async throws {
         let id = try setting("HALLKEEPER_SIMULATOR")
         NSApplication.shared.setActivationPolicy(.accessory)
-        staysBehind = true; staysHidden = true
+        staysBehind = true; OnScreen.forbid()
+        defer { OnScreen.assertNothing() }
         Reader.turnOn()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -126,7 +127,8 @@ import XCTest
     func testTwoRealPhones() async throws {
         let ids = [try setting("HALLKEEPER_SIMULATOR"), try setting("HALLKEEPER_SECOND")]
         NSApplication.shared.setActivationPolicy(.accessory)
-        staysBehind = true; staysHidden = true
+        staysBehind = true; OnScreen.forbid()
+        defer { OnScreen.assertNothing() }
         Reader.turnOn()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
