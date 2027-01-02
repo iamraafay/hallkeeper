@@ -16,10 +16,14 @@ commit=$(git rev-parse --short=7 HEAD)
 [ -z "$(git status --porcelain)" ] || commit="$commit+changes"
 
 swift build -c "$configuration" --product Hallkeeper
+swift build -c "$configuration" --product hallkeeper-command
 app="build/$name.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
-cp "$(swift build -c "$configuration" --show-bin-path)/Hallkeeper" "$app/Contents/MacOS/Hallkeeper"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
+built=$(swift build -c "$configuration" --show-bin-path)
+cp "$built/Hallkeeper" "$app/Contents/MacOS/Hallkeeper"
+# The command agents use.
+cp "$built/hallkeeper-command" "$app/Contents/Helpers/hallkeeper"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -36,5 +40,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSDesktopFolderUsageDescription</key><string>Screenshots you take are saved to the Desktop.</string>
 </dict></plist>
 PLIST
+codesign --force --sign - "$app/Contents/Helpers/hallkeeper"
 codesign --force --sign - "$app"
 echo "Built $app ($commit)"

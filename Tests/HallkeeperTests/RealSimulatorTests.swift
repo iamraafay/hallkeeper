@@ -32,10 +32,10 @@ import XCTest
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let host = XcodeHost(only: [id])
-        let hall = try Hall(host: host, clock: MacClock(), storage: Storage(folder: folder.appendingPathComponent("first")))
+        let hall = try Hall(host: host, clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder.appendingPathComponent("first")))
         await hall.refresh()
         guard hall.simulator(id)?.state == .shutDown else { return XCTFail("It must be on this Mac and shut down. It may be someone else's.") }
-        let other = try Hall(host: host, clock: MacClock(), storage: Storage(folder: folder.appendingPathComponent("second")))
+        let other = try Hall(host: host, clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder.appendingPathComponent("second")))
         let refreshing = Task { while !Task.isCancelled { await hall.refresh(); await other.refresh(); try? await Task.sleep(for: .seconds(1)) } }
         defer { refreshing.cancel() }
         let page = try await TouchPage()
@@ -85,7 +85,7 @@ import XCTest
         staysBehind = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), storage: Storage(folder: folder))
+        let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder))
         await hall.refresh()
         guard hall.simulator(id)?.state == .shutDown else { return XCTFail("It must be on this Mac and shut down. It may be someone else's.") }
         try hall.add(id)

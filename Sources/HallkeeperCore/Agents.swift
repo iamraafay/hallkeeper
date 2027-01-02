@@ -1,0 +1,288 @@
+import Foundation
+
+/// Agents taking turns. Raafay never waits here: see `start` and `takeOverQuestion`.
+extension Hall {
+    /// At once, for the whole Mac. Never two of the same role.
+    static let mostTurns = 2
+
+    // MARK: Asking
+
+    /// Joins the line, and begins at once if nothing is in the way. Afterwards the agent has a turn or a place.
+    public func ask(_ asked: Agent, for names: [String], session asking: Session) throws {
+        var agent = asked
+        agent.project = projects.first { Self.same($0, asked.project) } ?? asked.project
+        // One whose session has just closed shouldn't keep the next session out until the next look.
+        endTurns()
+        func refuse(_ session: Session?, _ what: String) -> HallError {
+            HallError(session == asking ? "You already have \(what)." : "\(full(agent)) already has \(what), in another session that is still open.")
+        }
+        if let turn = state.turns.first(where: { $0.agent.isSame(as: agent) }) { throw refuse(turn.session, "a turn") }
+        if let place = state.waiting.first(where: { $0.agent.isSame(as: agent) }) { throw refuse(place.session, "a place in line") }
+        var ids: [String] = []
+        for name in names {
+            let simulator = try find(name)
+            if let project = simulator.ciProject, agent.role != .ci || !Self.same(project, agent.project) {
+                throw HallError("\(simulator.name) is kept for \(project)’s CI, so you can never get it. \(others(than: agent))")
+            }
+            if problem == nil && hasRead && self.simulator(simulator.id) == nil { throw HallError("\(simulator.name) can’t run, because its iOS version is no longer in Xcode.") }
+            guard !ids.contains(simulator.id) else { throw HallError("You named \(simulator.name) twice.") }
+            ids.append(simulator.id)
+        }
+        let request = Request(agent: agent, simulators: ids, session: asking)
+        // CI goes ahead of Builder and QA, but not ahead of anyone Raafay moved, or of CI runs that came first.
+        let index = agent.role == .ci ? state.waiting.lastIndex { $0.isMoved == true || $0.agent.role == .ci }.map { $0 + 1 } ?? 0 : state.waiting.count
+        state.waiting.insert(request, at: index)
+        let listed = ids.map(name(of:))
+        log("asked", "\(agent.title) asked for a turn\(ids.isEmpty ? " without a simulator" : " with \(Self.join(listed))").", listed, agent: agent)
+        beginTurns()
+        if state.waiting.contains(where: { $0.id == request.id }) {
+            log("waiting", "\(agent.title) is waiting: \(whyWaiting(request.id) ?? "its turn is about to begin").", listed, agent: agent)
+        }
+        changed()
+    }
+
+    public func leave(_ request: Request) {
+        guard state.waiting.contains(where: { $0.id == request.id }) else { return }
+        state.waiting.removeAll { $0.id == request.id }
+        log("left", "\(request.agent.title) left the line.", request.simulators.map(name(of:)), agent: request.agent)
+        changed()
+        beginTurns()
+    }
+
+    /// One on the list, by its name or its ID.
+    private func find(_ name: String) throws -> ListedSimulator {
+        if let found = state.list.first(where: { Self.same($0.name, name) || Self.same($0.id, name) }) { return found }
+        throw HallError("There is no simulator called “\(name)” on the list. \(others(than: nil))")
+    }
+    private func others(than agent: Agent?) -> String {
+        let names = state.list.filter { $0.ciProject == nil || (agent?.role == .ci && Self.same($0.ciProject!, agent!.project)) }.map(\.name)
+        return names.isEmpty ? "No simulator is there for you right now." : "You can ask for \(Self.join(names))."
+    }
+
+    // MARK: Who goes next
+
+    /// Begins every turn that can begin, in order.
+    func beginTurns() {
+        guard hasRead, problem == nil else { return }
+        for request in state.waiting where whyWaiting(request.id) == nil { begin(request) }
+    }
+
+    /// Why this one can't begin yet, or nil when it can.
+    public func whyWaiting(_ id: String) -> String? {
+        guard let index = state.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+        let request = state.waiting[index]
+        for id in request.simulators {
+            let name = name(of: id)
+            if let ahead = state.waiting[..<index].first(where: { $0.simulators.contains(id) }) { return "\(ahead.agent.title) is ahead and waits for \(name) too" }
+            switch status(of: id) {
+            case .yours: return "a person is using \(name)"
+            case .inUse(let turn): return "\(turn.agent.title) is using \(name)"
+            case .outside: return "\(name) is outside the line: it was started some other way, and has to be shut down first"
+            case .free, .freeForCI:
+                if state.leaving.contains(id) || starting.contains(id) || stopping.contains(id) { return "\(name) is still shutting down" }
+                if simulator(id) == nil { return "\(name) can’t be found in Xcode right now" }
+            }
+        }
+        // One whose builds are still being stopped isn't quite over.
+        let running = state.turns + state.ending
+        if let same = running.first(where: { $0.agent.role == request.agent.role }) { return "another \(request.agent.role.title) turn is running, for \(same.agent.project)" }
+        if running.count >= Self.mostTurns { return "two turns are running, and that is the most at once" }
+        if let problem { return "Xcode’s simulators can’t be read. \(problem)" }
+        return hasRead ? nil : "Hallkeeper has just opened"
+    }
+
+    private func begin(_ request: Request) {
+        let turn = Turn(id: request.id, agent: request.agent, simulators: request.simulators,
+                        endsAwake: clock.awake + Double(minutes(for: request.agent.role)) * 60, session: request.session, began: processes.now)
+        state.waiting.removeAll { $0.id == request.id }
+        state.turns.append(turn)
+        let names = turn.simulators.map(name(of:))
+        log("started", "\(turn.agent.title) began its turn\(names.isEmpty ? "" : " with \(Self.join(names))").", names, agent: turn.agent)
+        changed()
+        for id in turn.simulators {
+            Task {
+                do { try await run(id, in: turn) { try await host.start(id) } } catch {
+                    guard state.turns.contains(where: { $0.id == turn.id }) else { return }
+                    tell(turn.agent, turn.session, error.localizedDescription + " You still have it. Use “restart” to try again.")
+                    changed()
+                }
+            }
+        }
+    }
+
+    // MARK: An agent's simulators
+
+    /// Does something slow with a simulator of this turn. If the turn ends meanwhile, `finishLeaving` shuts it down afterwards.
+    private func run(_ id: String, in turn: Turn, _ work: () async throws -> Void) async throws {
+        guard starting.insert(id).inserted else { throw HallError("\(name(of: id)) is still starting.") }
+        defer { starting.remove(id) }
+        changes += 1
+        do {
+            try await work()
+            set(id, .running)
+            changes += 1
+        } catch {
+            changes += 1
+            throw HallError("\(name(of: id)) didn’t start. \(error.localizedDescription)")
+        }
+    }
+
+    /// Shuts it down if it is running, and starts it.
+    public func restart(_ name: String, in turn: Turn) async throws {
+        let id = try held(name, in: turn)
+        try await run(id, in: turn) {
+            if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
+            try await host.start(id)
+        }
+    }
+
+    /// Erases every app and all data on it, and starts it again.
+    public func reset(_ name: String, in turn: Turn) async throws {
+        guard turn.agent.role == .qa else { throw HallError("Only QA can reset a simulator.") }
+        let id = try held(name, in: turn)
+        try await run(id, in: turn) {
+            if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
+            // It may have been taken over while it shut down, and its data is a person's business then.
+            guard state.turns.contains(where: { $0.id == turn.id && $0.simulators.contains(id) }) else {
+                if state.holds[id] != nil { try await host.start(id) }
+                return
+            }
+            try await host.erase(id)
+            log("reset", "\(turn.agent.title) reset \(self.name(of: id)), which erased everything on it.", [self.name(of: id)], agent: turn.agent)
+            try await host.start(id)
+        }
+    }
+
+    private func held(_ name: String, in turn: Turn) throws -> String {
+        guard let id = turn.simulators.first(where: { Self.same($0, name) || Self.same(self.name(of: $0), name) }) else {
+            throw HallError("“\(name)” isn’t part of your turn. " + (turn.simulators.isEmpty ? "Your turn has no simulator." : "You have \(Self.join(turn.simulators.map(self.name(of:))))."))
+        }
+        return id
+    }
+    public func isStarting(_ turn: Turn) -> Bool { turn.simulators.contains { starting.contains($0) } }
+
+    // MARK: Ending
+
+    /// The agent gives its turn back. `result` is "passed" or "failed", where that applies.
+    public func finish(_ turn: Turn, result: String?) {
+        log("finished", "\(turn.agent.title) finished its turn\(result.map { ": \($0)" } ?? "").", turn.simulators.map(name(of:)), agent: turn.agent, result: result)
+        end(turn)
+    }
+
+    /// Ends the turns and places whose time is up or whose session is gone. Also remembers the builds of the others.
+    func endTurns() {
+        for turn in state.turns {
+            if let session = turn.session, !processes.isOpen(session) {
+                stop(turn, "its session closed", "Your earlier session closed, so its turn ended.")
+            } else if clock.awake >= turn.endsAwake {
+                let minutes = minutes(for: turn.agent.role)
+                stop(turn, "its \(minutes) minutes ran out", "Your turn ended because its \(minutes) minutes ran out.")
+            } else if let session = turn.session, let index = state.turns.firstIndex(where: { $0.id == turn.id }) {
+                let builds = builds(of: turn, session)
+                // Ones that are over are forgotten, and a change is worth saving.
+                if builds != state.turns[index].builds ?? [] { state.turns[index].builds = builds; save() }
+            }
+        }
+        for request in state.waiting {
+            guard let session = request.session, !processes.isOpen(session) else { continue }
+            state.waiting.removeAll { $0.id == request.id }
+            tell(request.agent, request.session, "Your earlier session closed, so it lost its place in line.")
+            log("left", "\(request.agent.title) left the line because its session closed.", request.simulators.map(name(of:)), agent: request.agent)
+            changed()
+        }
+        for turn in state.ending where !cleaning.contains(turn.id) { Task { await clean(turn) } }
+    }
+
+    private func stop(_ turn: Turn, _ why: String, _ message: String) {
+        log("stopped", "\(turn.agent.title)’s turn was stopped because \(why).", turn.simulators.map(name(of:)), agent: turn.agent)
+        tell(turn.agent, turn.session, message + (turn.simulators.isEmpty ? " Its builds were stopped." : " Its builds were stopped and its simulators were shut down."))
+        end(turn)
+    }
+
+    /// Takes the turn away. Its builds are stopped first and then its simulators shut down, except `keeping`.
+    func end(_ turn: Turn, keeping kept: String? = nil) {
+        guard var over = state.turns.first(where: { $0.id == turn.id }) else { return }
+        state.turns.removeAll { $0.id == turn.id }
+        over.simulators.removeAll { $0 == kept }
+        state.leaving.formUnion(over.simulators)
+        if over.session != nil { state.ending.append(over) }
+        changed()
+        Task {
+            await clean(over)
+            for id in over.simulators { await finishLeaving(id) }
+        }
+        beginTurns()
+    }
+
+    /// The Xcode builds that certainly belong to this turn: its session began them after the turn did.
+    private func builds(of turn: Turn, _ session: Session) -> Set<MacProcess> {
+        processes.builds(of: session).filter { $0.began >= turn.began ?? .infinity }
+    }
+
+    private func clean(_ turn: Turn) async {
+        guard state.ending.contains(where: { $0.id == turn.id }), cleaning.insert(turn.id).inserted, let session = turn.session else { return }
+        defer { cleaning.remove(turn.id) }
+        let mine = (turn.builds ?? []).filter(processes.isOpen).union(builds(of: turn, session))
+        var left = Set<MacProcess>()
+        if state.turns.contains(where: { $0.session == session }) {
+            // The same session has another turn, and a build doesn't say which of the two it is for.
+            left = mine
+        } else {
+            left = await processes.stop(mine)
+            if !processes.isOpen(session) {
+                // Begun in the last moment before the session went, so nobody saw whose they are.
+                let known = Set((state.turns + state.ending).flatMap { $0.builds ?? [] })
+                left.formUnion(processes.strayBuilds().filter { $0.began >= turn.began ?? .infinity && !known.contains($0) })
+            }
+        }
+        state.ending.removeAll { $0.id == turn.id }
+        if !left.isEmpty {
+            let numbers = Self.join(left.map { String($0.pid) }.sorted())
+            let text = "Hallkeeper left \(left.count == 1 ? "an Xcode build" : "\(left.count) Xcode builds") running after \(turn.agent.title)’s turn, because it couldn’t be sure whose \(left.count == 1 ? "it is" : "they are") or couldn’t stop \(left.count == 1 ? "it" : "them"). Process \(numbers)."
+            log("left running", text, agent: turn.agent)
+            notice = text
+        }
+        changed()
+        beginTurns()
+    }
+
+    // MARK: Time limits
+
+    public func minutes(for role: Role) -> Int { state.limits[role.rawValue] ?? role.usualMinutes }
+
+    /// Counts for running turns too.
+    public func setMinutes(_ new: Int, for role: Role) {
+        let new = max(5, new), change = new - minutes(for: role)
+        guard change != 0 else { return }
+        state.limits[role.rawValue] = new
+        for index in state.turns.indices where state.turns[index].agent.role == role { state.turns[index].endsAwake += Double(change) * 60 }
+        changed()
+    }
+
+    // MARK: Telling agents
+
+    /// Kept until the agent has read it, in this session or a later one.
+    func tell(_ agent: Agent, _ session: Session?, _ text: String) {
+        state.messages.append(Message(id: UUID().uuidString, agent: agent, session: session, time: clock.now, text: text))
+        // An agent that never comes back shouldn't fill the file.
+        let old = state.messages.filter { $0.agent.isSame(as: agent) }.dropLast(20).map(\.id)
+        state.messages.removeAll { old.contains($0.id) }
+    }
+    /// After a restart of the Mac.
+    func forget(_ agent: Agent, _ session: Session?, _ what: String) {
+        tell(agent, session, "The Mac restarted, so your \(what).")
+        log("stopped", "\(agent.title)’s \(what) because the Mac restarted.", agent: agent)
+    }
+
+    public func messages(for session: Session, _ agents: [Agent]) -> [Message] {
+        state.messages.filter { message in message.session == session || agents.contains { $0.isSame(as: message.agent) } }
+    }
+    /// The agent has read these, so they aren't said again.
+    public func told(_ ids: [String], session: Session) {
+        state.messages.removeAll { ids.contains($0.id) }
+        for index in state.turns.indices where ids.contains(state.turns[index].id) && state.turns[index].session == session { state.turns[index].isTold = true }
+        changed()
+    }
+
+    public func full(_ agent: Agent) -> String { [agent.title, agent.story].compactMap { $0 }.joined(separator: ", ") }
+}

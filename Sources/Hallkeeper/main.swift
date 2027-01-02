@@ -1,4 +1,5 @@
 import AppKit
+import HallkeeperAgents
 import HallkeeperCore
 import HallkeeperPhone
 import HallkeeperSimulators
@@ -8,6 +9,7 @@ import HallkeeperUI
     private var hall: Hall?
     private var menuBar: MenuBar?
     private var timer: Timer?
+    private var door: AgentDoor?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do { try begin() } catch {
@@ -44,7 +46,7 @@ import HallkeeperUI
         #endif
         let storage = try Storage(folder: folder)
         guard storage.claim() else { NSApp.terminate(nil); return } // Already open.
-        let hall = try Hall(host: host, clock: clock, storage: storage)
+        let hall = try Hall(host: host, clock: clock, processes: MacProcesses(), storage: storage)
         self.hall = hall
         let phones = Phones(hall: hall, folder: folder, screenshotFolder: screenshots, look: look)
         #if TEST_BUILD
@@ -53,6 +55,8 @@ import HallkeeperUI
             eachSecond = { others($0); try? Data((phones.code?.link ?? "").utf8).write(to: file) }
         }
         #endif
+        // Without it the rest still works, so this only says what is wrong.
+        do { door = try AgentDoor(folder: folder, hall: hall) } catch { hall.notice = error.localizedDescription }
         menuBar = MenuBar(hall: hall, phones: phones, screenshotFolder: screenshots)
         var isRefreshing = false
         let tick = {
@@ -72,7 +76,7 @@ import HallkeeperUI
         timer.map { RunLoop.main.add($0, forMode: .common) }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { hall?.saveIfNeeded() }
+    func applicationWillTerminate(_ notification: Notification) { door?.close(); hall?.saveIfNeeded() }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 }
 

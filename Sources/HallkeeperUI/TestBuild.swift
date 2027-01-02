@@ -150,6 +150,13 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
     public func isDeleted(_ id: String) async -> Bool { entry(id) == nil }
     public func start(_ id: String) async throws { try await move(id, .starting, .running) }
     public func shutDown(_ id: String) async throws { try await move(id, .shuttingDown, .shutDown) }
+    public func erase(_ id: String) async throws {
+        guard let entry = entry(id) else { throw HallError("It is no longer on this Mac.") }
+        guard entry.state ?? .shutDown == .shutDown else { throw HallError("It has to be shut down first.") }
+        lock.withLock { erased.append(id) }
+    }
+    /// Every one that was erased, in order.
+    public private(set) var erased: [String] = []
     private func move(_ id: String, _ first: Simulator.State, _ last: Simulator.State) async throws {
         guard let entry = entry(id) else { throw HallError("It is no longer on this Mac.") }
         if let reason = entry.fails { throw HallError(reason) }
