@@ -100,7 +100,12 @@ dialog div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 /* A phone on its side: the screen gets the whole height. */
 @media (max-height: 480px) and (orientation: landscape) {
   #one { display: grid; grid-template: auto auto auto auto 1fr / minmax(0, 1fr) 310px; column-gap: 16px; }
-  #one > * { grid-column: 2; } #one #stage { grid-column: 1; grid-row: 1 / -1; }
+  #one > * { grid-column: 2; } #one #stage { grid-column: 1; grid-row: 1 / -1; max-height: calc(var(--room, 100dvh) - max(8px, env(safe-area-inset-top)) - max(12px, env(safe-area-inset-bottom))); }
   #one header { grid-template-columns: auto minmax(0, 1fr); } #one .who { justify-items: end; } .who h1, .who .status { text-align: right; }
   .shot { --high: 140px; }
 }
+/* On its side, with the keyboard up. */
+body.short #one { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) min(310px, 45%); column-gap: 16px; }
+body.short #one header { display: none; }
+body.short #one #stage { grid-column: 1; grid-row: 1 / -1; }
+body.short #one #typing { grid-column: 2; grid-row: 1; } body.short #one #problem { grid-column: 2; grid-row: 2; align-self: start; max-height: 100%; overflow-y: auto; }

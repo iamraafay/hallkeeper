@@ -2,7 +2,7 @@
 
 A Mac menu bar app for iOS simulators. See and control them from your Mac or your phone, and make AI agents take turns with them instead of fighting over them.
 
-**Version 1 is being built, one step at a time.** What works today is the menu, the list and the live screens on the Mac, and the same on an iPhone or iPad. Agents' turns and crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
+**Version 1 is being built, one step at a time.** What works today is the menu, the list and the live screens on the Mac, the same on an iPhone or iPad, and agents taking turns. Crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
 
 It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://github.com/freddi-kit/xq). It isn't a fork of either.
 
@@ -12,10 +12,12 @@ It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://
 - **Live screens:** click one to see its screen. On yours you can tap, swipe, type on the Mac's keyboard, press Home, rotate and take a screenshot, which is saved to the Desktop.
 - **Start and Done:** start a free one and it's yours. Done shuts it down. So do 15 minutes without input.
 - **History:** what happened, newest first.
-- **Settings:** choose which simulators are on the list, keep one for a project's CI, and pair phones and iPads.
-- **Move to Front:** put anyone who waits in line first. Until agents take turns, only made-up ones wait.
+- **Settings:** choose which simulators are on the list, keep one for a project's CI, change how long turns may take, and pair phones and iPads.
+- **Agents take turns:** one line for the whole Mac. At most two agents at once, and never two of the same role.
+- **Take Control:** take a simulator from an agent, after a question. The agent is told.
+- **Move to Front:** put anyone who waits in line first.
 
-The list starts empty. Add simulators in Settings. Hallkeeper never creates, erases or deletes one.
+The list starts empty. Add simulators in Settings. Hallkeeper never creates or deletes one. It erases one only when a QA agent asks for that, on a simulator it has at that moment.
 
 ## On an iPhone or iPad
 
@@ -35,6 +37,76 @@ iOS ignores touches for about half a second while it turns. So after Rotate, the
 
 If the Mac goes quiet, the page says so within 10 seconds, takes no taps, and comes back by itself.
 
+## For agents
+
+Agents use one command, which is inside the app:
+
+```bash
+/Applications/Hallkeeper.app/Contents/Helpers/hallkeeper help
+```
+
+```text
+hallkeeper ask --role qa --project Example --story 012 "Phone 1"
+hallkeeper wait
+hallkeeper done --passed
+```
+
+- **Ask** names the simulators, or none when the agent only builds. It gets all of them together, or a place in line.
+- **Wait** ends by itself when the turn begins. An agent runs it in the background and does something else meanwhile.
+- **Done** gives the turn back. Hallkeeper stops the turn's builds and shuts its simulators down.
+- The others are `leave`, `list`, `restart`, `add`, `remove` and, for QA, `reset`.
+
+A turn also ends when its time runs out (CI 15 minutes, Builder 30, QA 60), when the agent's session closes, or when you take control. The agent hears why the next time it uses the command. An agent is known by its role, project and story, so a new session of the same one hears it too.
+
+The command ends with 0 when it is done, 1 when something is refused, 2 when it doesn't understand, 3 when the agent is still in line, and 4 when Hallkeeper is closed.
+
+A session is the Claude Code that ran the command. For any other agent it is the program that ran the command, so that program has to stay open for the whole turn.
+
+### Keep a project's agents from skipping the line
+
+Put this in the project's own `.claude/settings.json`. Hallkeeper never changes that file, or your personal Claude settings. Use the place where you keep the app.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|Monitor|mcp__Claude_Code_iOS_Simulator__.*|mcp__computer-use__.*|mcp__xcode__.*|mcp__terminal__.*)$",
+        "hooks": [
+          {"type": "command", "command": "/Applications/Hallkeeper.app/Contents/Helpers/hallkeeper check", "timeout": 20, "onFailure": "block"}
+        ]
+      }
+    ]
+  }
+}
+```
+
+Claude Code then asks Hallkeeper before each of these. Without a turn, it refuses a command that starts or uses a simulator or builds with Xcode, and tells the agent how to ask. With a turn, it refuses simulators that aren't part of it. Everything else goes on as before. `"onFailure": "block"` needs Claude Code 2.1.295 or later.
+
+**To undo it,** delete that entry. Do this before you delete or move Hallkeeper: while the entry points to a command that isn't there, Claude Code blocks every shell command in the project.
+
+**While Hallkeeper is closed,** the same commands stay blocked and the agent is told to ask you to open it. Nobody skips the line.
+
+What it can't do:
+
+- It reads the command, not what a script does. An agent that runs `./test.sh`, where that script calls `xcodebuild`, isn't stopped.
+- It covers Claude Code in the Terminal. Some tools of the Claude desktop app may slip past it.
+- Anyone who can edit the project's settings can turn it off. It keeps agents orderly, not out.
+
+If the project's agents run in Claude Code's sandbox, the command can't reach Hallkeeper until you allow its file in the same settings, with your own home folder:
+
+```json
+{"sandbox": {"network": {"allowUnixSockets": ["/Users/you/Library/Application Support/Hallkeeper/agents"]}}}
+```
+
+### What Hallkeeper stops when a turn ends
+
+Only `xcodebuild` processes that the agent's own session started after its turn began, and what those started. Before each stop it checks again that it is still the same process. It never touches Xcode itself, a build you started, or another session's. When it can't be sure whose a build is, such as with two turns in one session, it leaves it running and says so in the menu.
+
+### Who can use the command
+
+The command reaches the app through a file in its data folder that only your user account can open. Nothing goes over a network. Any program you run yourself could use it too: it could take or give back turns in its own name, and see the list and who is in line. It can't see a screen, tap anything, end another session's turn, or take a simulator that is yours.
+
 ## Build and run
 
 You need macOS 27 or later and Xcode. It was made and tested with Xcode 27.2. There are no third-party packages.
@@ -52,7 +124,7 @@ Look for the key in the menu bar. To quit, use the button at the bottom of Setti
 scripts/check.sh
 ```
 
-This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator and shows nothing on the Mac's screen: the tests draw the real panel and windows without opening them, and fail if one shows.
+This runs every test, builds the app, and checks that the test hooks below aren't in it. Some tests start and stop small programs of their own, called `xcodebuild` and `claude`, in a temporary folder. It starts no simulator and shows nothing on the Mac's screen: the tests draw the real panel and windows without opening them, and fail if one shows.
 
 Five tests check where macOS puts the panel, the windows and the question before taking over. They show windows and a second key in the menu bar for about a minute, so they only run when you ask for them:
 
@@ -137,7 +209,7 @@ A sample file. Every part except a simulator's `name`, and a turn's `role` and `
 }
 ```
 
-`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing, one with `"staysUpright": true` has an app that doesn't turn with the device, and one with `"white": true` has a white screen. `role` is `builder`, `ci` or `qa`. Turns in a sample don't end by themselves yet.
+`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing, one with `"staysUpright": true` has an app that doesn't turn with the device, and one with `"white": true` has a white screen. `role` is `builder`, `ci` or `qa`. Turns in a sample end when their time runs out, but have no session that could close.
 
 A clock file. Every part is optional:
 
@@ -151,5 +223,6 @@ A clock file. Every part is optional:
 
 - `HallkeeperCore` holds the rules. `Hall` is the only place that knows who has which simulator, and all input to a simulator goes through it.
 - `HallkeeperSimulators` and `XcodeBridge` reach real simulators. Starting and shutting down use Apple's `simctl`. The picture and input use private parts of Xcode, so a new Xcode can break them. Input goes to the same service inside the simulator that Xcode's Device Hub uses, and the service confirms each tap and key. What it doesn't confirm isn't counted as input, and the window says so.
+- `HallkeeperCommand` is the agents' command and the check before their commands. `HallkeeperAgents` is the app's side of it. Neither has rules of its own.
 - `HallkeeperPhone` is the web server, the pairing and the page. It has no rules of its own: it asks `Hall`, like the panel does. The page is plain HTML, CSS and JavaScript, built into the app.
 - `HallkeeperUI` is the panel and the live windows.
