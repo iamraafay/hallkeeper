@@ -97,8 +97,8 @@ Raafay opens the page on an iPhone and sees two simulators live, labelled “QA,
 
 ### Crashes
 
-29. **No pop-ups.** With the switch on, a crash doesn’t put a window on the Mac’s screen. Turning it off brings macOS’s normal behavior back.
-30. **The right agent gets the report.** When something crashes in an agent’s simulator, the menu shows one line, and that agent gets the report the next time it uses the command, even if its turn has ended. With the switch on, a crash of any other app, or in Raafay’s own simulator, shows one line and goes to no agent.
+29. **No pop-ups.** With the switch on, a crash doesn’t put a window on the Mac’s screen. Turning it off brings macOS’s normal behavior back. It is off until Raafay turns it on. While Hallkeeper is closed, macOS’s own windows are back, and the switch works again when it opens. (Made clear on 2027-01-02. Raafay confirms it when reviewing step 5.)
+30. **The right agent gets the report.** When an app crashes in an agent’s simulator, the menu shows one line, and that agent gets the report the next time it uses the command, even if its turn has ended. With the switch on, a crash of any other app, or in Raafay’s own simulator, shows one line and goes to no agent. Background programs of iOS and macOS are left out, because they stop many times a day without harm. (Made clear on 2027-01-02. Raafay confirms it when reviewing step 5.)
 31. **Raafay hears only about repeats.** When the same app crashes at the same place in its code three times in one story, Raafay gets one notification, and no more for that crash.
 
 ### The record
