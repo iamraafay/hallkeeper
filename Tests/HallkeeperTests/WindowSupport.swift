@@ -44,12 +44,15 @@ extension XCTestCase {
         await settle()
     }
 
+    /// One of our own windows, and nothing else on the screen.
+    @MainActor func capture(_ window: NSWindow?) -> CGImage? {
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let window, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        return unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
+    }
     /// Saves a picture of one of our own windows when HALLKEEPER_PICTURES names a folder.
     @MainActor func picture(_ window: NSWindow?, _ name: String) {
-        guard let folder = ProcessInfo.processInfo.environment["HALLKEEPER_PICTURES"], let window else { return }
-        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-              let image = unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() else { return }
+        guard let folder = ProcessInfo.processInfo.environment["HALLKEEPER_PICTURES"], let image = capture(window) else { return }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
             .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
     }

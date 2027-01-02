@@ -66,7 +66,7 @@ final class ScreenView: NSView {
         picture.bounds = CGRect(origin: .zero, size: turns % 2 == 1 ? CGSize(width: frame.height, height: frame.width) : frame.size)
         picture.position = CGPoint(x: frame.midX, y: frame.midY)
         picture.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(turns) * .pi / 2))
-        picture.cornerRadius = min(frame.width, frame.height) * 0.1
+        picture.cornerRadius = picture.bounds.width * (screen?.corner ?? 0)
     }
 
     // MARK: Touch
@@ -74,30 +74,24 @@ final class ScreenView: NSView {
     /// From a place in this view to 0...1 across the simulator's own upright screen.
     func devicePoint(_ place: CGPoint) -> CGPoint {
         let frame = pictureFrame
-        let x = min(max((place.x - frame.minX) / frame.width, 0), 1), y = min(max((place.y - frame.minY) / frame.height, 0), 1)
-        switch turns {
-        case 1: return CGPoint(x: y, y: 1 - x)
-        case 2: return CGPoint(x: 1 - x, y: 1 - y)
-        case 3: return CGPoint(x: 1 - y, y: x)
-        default: return CGPoint(x: x, y: y)
-        }
+        let point = HallkeeperCore.devicePoint(x: (place.x - frame.minX) / frame.width, y: (place.y - frame.minY) / frame.height, quarterTurns: turns)
+        return CGPoint(x: point.x, y: point.y)
     }
 
-    private func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint) {
+    @discardableResult private func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint) -> Bool {
         lastTouch = point
-        send(.touch(phase, x: point.x, y: point.y))
+        return send(.touch(phase, x: point.x, y: point.y))
     }
     @discardableResult private func send(_ input: SimulatorInput) -> Bool {
         guard let screen else { return false }
-        return hall.send(input, to: id, through: screen)
+        return hall.send(input, to: id, through: screen, from: self)
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let place = convert(event.locationInWindow, from: nil)
         guard pictureFrame.contains(place) else { return }
-        isTouching = true
-        touch(.down, devicePoint(place))
+        isTouching = touch(.down, devicePoint(place))
     }
     override func mouseDragged(with event: NSEvent) {
         if isTouching { touch(.moved, devicePoint(convert(event.locationInWindow, from: nil))) }

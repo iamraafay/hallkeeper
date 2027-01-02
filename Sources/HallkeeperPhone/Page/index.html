@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Hallkeeper</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+<body>
+
+<section id="message" class="message" role="status">
+  <h1 id="message-title"></h1>
+  <p id="message-text"></p>
+  <p id="message-more"></p>
+</section>
+
+<div id="app" hidden>
+  <main id="list">
+    <h1>Simulators</h1>
+    <p id="list-problem" class="problem" role="status" hidden></p>
+    <p id="empty" hidden>No simulators yet. Add the ones to share in Hallkeeper’s Settings on your Mac.</p>
+    <div id="running" class="cards"></div>
+    <section id="free-part" hidden><h2>Free</h2><ul id="free" class="lines"></ul></section>
+    <section id="building-part" hidden><h2>Building</h2><ul id="building" class="lines"></ul></section>
+    <section id="waiting-part" hidden><h2>Waiting</h2><ol id="waiting" class="lines"></ol></section>
+  </main>
+
+  <main id="one" hidden>
+    <header>
+      <button id="back" class="back"><span aria-hidden="true">‹</span> Simulators</button>
+      <div class="who"><h1 id="name"></h1><p id="status" class="status"></p></div>
+    </header>
+    <div id="stage"><canvas id="screen" role="img"></canvas><p id="no-picture"></p><p id="behind" role="status" hidden>The picture is behind. Taps do nothing until it catches up.</p></div>
+    <p id="sentence"></p>
+    <p id="problem" class="problem" role="status" hidden></p>
+    <form id="typing" hidden>
+      <label for="type">Type on the simulator</label>
+      <div><input id="type" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter"><button id="stop-typing" type="button">Close</button></div>
+    </form>
+    <div id="buttons">
+      <button data-do="start">Start</button>
+      <button data-do="home">Home</button>
+      <button data-do="keyboard">Keyboard</button>
+      <button data-do="rotate">Rotate</button>
+      <button data-do="screenshot">Screenshot</button>
+      <button data-do="done" class="main">Done</button>
+      <button data-do="take">Take Control</button>
+    </div>
+  </main>
+</div>
+
+<dialog id="question" aria-labelledby="question-title" aria-describedby="question-text">
+  <h2 id="question-title"></h2>
+  <p id="question-text"></p>
+  <div><button id="question-no">Cancel</button><button id="question-yes" class="danger">Take Control</button></div>
+</dialog>

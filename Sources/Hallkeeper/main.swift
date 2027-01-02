@@ -1,5 +1,6 @@
 import AppKit
 import HallkeeperCore
+import HallkeeperPhone
 import HallkeeperSimulators
 import HallkeeperUI
 
@@ -25,6 +26,7 @@ import HallkeeperUI
         var host: SimulatorHost = XcodeHost()
         var clock: HallClock = MacClock()
         var eachSecond: (Hall) -> Void = { _ in }
+        var look = Tailscale.now
         #if TEST_BUILD
         let options = TestOptions(CommandLine.arguments)
         // Never the same saved data as the version people use.
@@ -33,6 +35,7 @@ import HallkeeperUI
         if let file = options.clock { clock = TestClock(file: file) }
         host = XcodeHost(only: options.only)
         staysBehind = options.behind
+        if let phone = options.phone { look = { phone } }
         if let file = options.sample {
             if try Sample(file: file).simulators != nil { host = SampleHost() }
             let sample = SampleFile(file: file)
@@ -43,13 +46,21 @@ import HallkeeperUI
         guard storage.claim() else { NSApp.terminate(nil); return } // Already open.
         let hall = try Hall(host: host, clock: clock, storage: storage)
         self.hall = hall
-        menuBar = MenuBar(hall: hall, screenshotFolder: screenshots)
+        let phones = Phones(hall: hall, folder: folder, screenshotFolder: screenshots, look: look)
+        #if TEST_BUILD
+        if let file = options.link {
+            let others = eachSecond
+            eachSecond = { others($0); try? Data((phones.code?.link ?? "").utf8).write(to: file) }
+        }
+        #endif
+        menuBar = MenuBar(hall: hall, phones: phones, screenshotFolder: screenshots)
         var isRefreshing = false
         let tick = {
             guard !isRefreshing else { return }
             isRefreshing = true
             Task { @MainActor in
                 await hall.refresh()
+                phones.refresh()
                 eachSecond(hall)
                 hall.saveIfNeeded()
                 isRefreshing = false

@@ -1,6 +1,7 @@
 import AppKit
 import XCTest
 @testable import HallkeeperCore
+@testable import HallkeeperPhone
 @testable import HallkeeperUI
 
 /// The real panel and live windows, with made-up simulators.
@@ -13,7 +14,7 @@ import XCTest
         Reader.turnOn()
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         scene = try await Scene(json)
-        bar = MenuBar(hall: scene.hall, screenshotFolder: scene.folder)
+        bar = MenuBar(hall: scene.hall, phones: scene.phones, screenshotFolder: scene.folder)
         // Normally it closes when another app comes forward, which can happen at any time during a test.
         bar.popover.behavior = .applicationDefined
     }
@@ -127,6 +128,8 @@ import XCTest
             for part in ["Waiting", "Building", "Outside the line", "Free, kept for CI · Example", "Needs no simulator"] {
                 XCTAssertTrue(words.contains { $0.contains(part) }, "\(part) in \(words)")
             }
+            XCTAssertNil(Reader.button("Move QA, Notes to the front", in: bar.panelWindow), "it is first already")
+            XCTAssertNotNil(Reader.button("Move Builder, Notes to the front", in: bar.panelWindow))
             picture(bar.panelWindow, dark ? "panel-now-dark" : "panel-now-light")
         }
     }
@@ -146,7 +149,7 @@ import XCTest
         await press("Start A", in: bar.panelWindow)
         await eventually("picture") { model("A")?.hasPicture == true }
         XCTAssertEqual(scene.status("A"), .yours)
-        XCTAssertEqual(model("A")?.sentence, "This one is yours. It shuts down after 15 minutes without input.")
+        XCTAssertEqual(scene.hall.sentence(for: scene.id("A")), "This one is yours. It shuts down after 15 minutes without input.")
         for name in ["Home", "Rotate", "Screenshot", "Done"] { XCTAssertNotNil(Reader.button(name, in: live("A")), name) }
         await settle(0.5)
         picture(live("A"), "window-yours-light")
@@ -219,7 +222,7 @@ import XCTest
             XCTAssertEqual(Reader.button("Take Control", in: live(name)) != nil, canTake, name)
             for button in ["Home", "Rotate", "Screenshot", "Done", "Start"] { XCTAssertNil(Reader.button(button, in: live(name)), "\(button), \(name)") }
         }
-        XCTAssertEqual(model("D")?.sentence, "You are watching. Nothing you tap here reaches the agent.")
+        XCTAssertEqual(scene.hall.sentence(for: scene.id("D")), "You are watching. Nothing you tap here reaches the agent.")
         XCTAssertEqual(scene.hall.state.turns.count, 3)
         picture(live("D"), "window-watching-light")
     }
@@ -238,6 +241,31 @@ import XCTest
         await press("Take Control", in: sheet)
         await eventually("yours") { scene.status("D") == .yours }
         try await eventually("E is off") { try await scene.state("E") == .shutDown }
+    }
+
+    /// The Mac's question is open, and then Raafay answers it on the phone.
+    func testAQuestionAnsweredOnThePhone() async throws {
+        for takes in [true, false] {
+            try await open()
+            bar.windows.show(scene.id("D"))
+            await eventually("picture") { model("D")?.hasPicture == true }
+            await press("Take Control", in: live("D"))
+            await settle(0.6)
+            XCTAssertNotNil(live("D")?.attachedSheet)
+            let question = try XCTUnwrap(scene.hall.takeOverQuestion(for: scene.id("D")))
+            if takes { try scene.hall.confirm(question) } else { scene.hall.load(list: scene.hall.state.list, turns: [], waiting: [], holds: [:], events: nil) }
+            await settle(1)
+            XCTAssertNil(live("D")?.attachedSheet)
+            let words = Reader.words(in: live("D")).joined(separator: " | ")
+            XCTAssertEqual(words.contains("nothing was changed"), !takes, words)
+            XCTAssertEqual(words.contains("This one is yours."), takes, words)
+            if takes {
+                // Answering it on the Mac as well changes nothing, and isn't a problem.
+                try scene.hall.confirm(question)
+                XCTAssertEqual(scene.status("D"), .yours)
+            }
+            try await tearDown()
+        }
     }
 
     func testClosingTheWindowKeepsItYours() async throws {
@@ -269,5 +297,67 @@ import XCTest
         XCTAssertEqual(sentences.count, 2, "\(Reader.words(in: bar.panelWindow))")
         XCTAssertTrue(sentences.first?.contains("You removed Y") == true, "newest first")
         picture(bar.panelWindow, "panel-history-light")
+    }
+
+    func testMovingToTheFront() async throws {
+        try await open()
+        await openPanel()
+        await press("Move Builder, Notes to the front", in: bar.panelWindow)
+        XCTAssertEqual(scene.hall.state.waiting.map(\.agent.role), [.builder, .qa])
+        await press("Move QA, Notes to the front", in: bar.panelWindow)
+        XCTAssertEqual(scene.hall.state.waiting.map(\.agent.role), [.qa, .builder], "the latest move goes first")
+        XCTAssertEqual(scene.hall.record.suffix(2).map(\.text), ["You moved Builder, Notes to the front of the line.", "You moved QA, Notes to the front of the line."])
+        XCTAssertEqual(try scene.reopen().state.waiting.map(\.agent.role), [.qa, .builder])
+    }
+
+    func testPairingInSettings() async throws {
+        try await open()
+        await openPanel()
+        bar.panel.section = .settings
+        await settle(0.5)
+        func words() -> String { Reader.words(in: bar.panelWindow).joined(separator: " | ") }
+        XCTAssertNil(Reader.button("Pair a Device", in: bar.panelWindow), "off until Raafay turns it on")
+        for (now, says) in [(Tailscale.missing, "Tailscale isn’t installed on this Mac."), (.off, "Tailscale is off, so the phone page isn’t there.")] {
+            scene.tailscale = now
+            for isOn in [false, true] {
+                scene.phones.turn(on: isOn)
+                await settle()
+                XCTAssertTrue(words().contains(says), words())
+                XCTAssertNil(Reader.button("Pair a Device", in: bar.panelWindow))
+            }
+        }
+        scene.tailscale = .on(address: "127.0.0.1", interface: "lo0")
+        scene.phones.refresh()
+        await settle()
+        await press("Pair a Device", in: bar.panelWindow)
+        XCTAssertTrue(words().contains("Code to scan") && words().contains("It works once, until"), words())
+        // All of the code is in sight without scrolling, with a long list and on a small screen too, and it is the real one.
+        let full = bar.panel.size
+        scene.hall.load(list: (1...30).map { ListedSimulator(id: "\($0)", name: "Phone \($0)") }, turns: [], waiting: [], holds: [:], events: nil)
+        for (size, name) in [(full, "long"), (MenuBar.size(in: CGSize(width: 800, height: 430)), "small")] {
+            bar.panel.size = size
+            await settle(0.5)
+            if let image = capture(bar.panelWindow) {
+                let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)?.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
+                XCTAssertEqual(found, [try XCTUnwrap(scene.phones.code).link], name)
+            }
+            picture(bar.panelWindow, "panel-code-\(name)")
+            XCTAssertNotNil(Reader.button("Cancel the code", in: bar.panelWindow))
+        }
+        bar.panel.size = full
+        let code = try XCTUnwrap(scene.phones.code).link.components(separatedBy: "#").last!
+        XCTAssertNotNil(scene.phones.pair(with: code, kind: "iPhone", from: "here"))
+        await settle()
+        XCTAssertFalse(words().contains("Code to scan"), "used")
+        scrollDown(); await settle(0.5)
+        picture(bar.panelWindow, "panel-phones-light")
+        await press("Remove iPhone", in: bar.panelWindow)
+        XCTAssertEqual(scene.phones.devices, [])
+        scene.phones.turn(on: false)
+    }
+    private func scrollDown() {
+        func below(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(below) }
+        guard let content = bar.panelWindow?.contentView, let scroll = below(content).compactMap({ $0 as? NSScrollView }).first, let all = scroll.documentView else { return }
+        all.scroll(CGPoint(x: 0, y: all.isFlipped ? all.bounds.height : 0))
     }
 }

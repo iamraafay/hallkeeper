@@ -1,4 +1,5 @@
 import HallkeeperCore
+import HallkeeperPhone
 import SwiftUI
 
 public enum PanelSection: String, CaseIterable, Identifiable {
@@ -8,7 +9,7 @@ public enum PanelSection: String, CaseIterable, Identifiable {
 
 /// Which part of the panel is showing, and the small pictures of running simulators.
 @MainActor @Observable final class PanelModel {
-    let hall: Hall
+    let hall: Hall, phones: Phones
     var section = PanelSection.now
     static let fullSize = CGSize(width: 400, height: 540)
     /// Set by `MenuBar` before the panel opens.
@@ -18,7 +19,7 @@ public enum PanelSection: String, CaseIterable, Identifiable {
     @ObservationIgnored private var screens: [String: ScreenConnection] = [:]
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(hall: Hall) { self.hall = hall }
+    init(hall: Hall, phones: Phones) { self.hall = hall; self.phones = phones }
 
     /// Keeps the pictures fresh, only while the panel is open.
     func opened() {
@@ -44,7 +45,7 @@ public enum PanelSection: String, CaseIterable, Identifiable {
                 guard !Task.isCancelled else { screen.close(); return }
                 screens[id] = screen
             }
-            if let picture = screens[id]?.uprightImage(maxHeight: 120) { pictures[id] = picture }
+            if let picture = screens[id].flatMap({ Picture($0)?.image(maxHeight: 120) }) { pictures[id] = picture }
         }
     }
 }
@@ -54,6 +55,7 @@ struct PanelView: View {
     /// Opens the live window, and starts the simulator first if asked to.
     let openWindow: (String, Bool) -> Void
     let quit: () -> Void
+    private var isPairing: Bool { model.section == .settings && model.phones.code != nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -74,9 +76,12 @@ struct PanelView: View {
                 switch model.section {
                 case .now: NowView(model: model, openWindow: openWindow)
                 case .history: HistoryView(hall: model.hall)
-                case .settings: SettingsView(hall: model.hall, quit: quit)
+                case .settings: SettingsView(hall: model.hall, phones: model.phones, quit: quit)
                 }
             }
+            .accessibilityHidden(isPairing)
+            // Over the list instead of below it, so the whole code is in sight however long the list is.
+            .overlay { if isPairing, let code = model.phones.code { PairingView(code: code) { model.phones.cancelCode() } } }
         }
         .frame(width: model.size.width, height: model.size.height)
         // Solid, so the words stay readable whatever is behind the panel.
@@ -167,8 +172,12 @@ struct NowView: View {
                             Text([request.agent.title, request.agent.story].compactMap { $0 }.joined(separator: " · "))
                             Text(hall.needs(request)).font(.callout).foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        if index > 0 {
+                            Button("Move to Front") { hall.moveToFront(request.id) }.accessibilityLabel("Move \(request.agent.title) to the front")
+                        }
                     }
-                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -217,6 +226,7 @@ struct HistoryView: View {
 
 struct SettingsView: View {
     let hall: Hall
+    let phones: Phones
     let quit: () -> Void
     @State private var problem: String?
     /// The simulator a new project name is being typed for.
@@ -244,6 +254,8 @@ struct SettingsView: View {
                     Button("Add") { attempt { try hall.add(simulator.id) } }.accessibilityLabel("Add \(simulator.name), \(simulator.system)")
                 }
             }
+            Divider()
+            PhonesView(phones: phones, clock: hall.clock)
             Divider()
             HStack {
                 Text(version).font(.caption).foregroundStyle(.secondary)
