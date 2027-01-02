@@ -21,6 +21,8 @@ import Observation
     /// Goes up each second, so that minutes left stay right on screen.
     public private(set) var ticks = 0
 
+    /// Xcode was asked at least once since the app opened.
+    private var hasRead = false
     private var starting: Set<String> = []
     private var stopping: Set<String> = []
     /// Goes up with each change the app makes, so an older reading can't undo it.
@@ -53,6 +55,8 @@ import Observation
         public var isRunning: Bool
         /// It is starting or shutting down, so its button waits.
         public var isBusy: Bool
+        /// It is Raafay's to start, and there is an Xcode to start it with.
+        public var canStart: Bool
         /// More about the status, such as the agent and its minutes left.
         public var detail: String?
     }
@@ -77,9 +81,24 @@ import Observation
         default: break
         }
         if isStopping { detail = "Shutting down" } else if isStarting { detail = "Starting" }
+        else if isMissing(id) { detail = [detail, Self.missingText].compactMap { $0 }.joined(separator: " · ") }
         else if status == .yours && now == .shutDown { detail = "Shut down" }
-        return Row(id: id, name: name(of: id), status: status, isRunning: now == .running, isBusy: isStarting || isStopping, detail: detail)
+        return Row(id: id, name: name(of: id), status: status, isRunning: now == .running, isBusy: isStarting || isStopping,
+                   canStart: problem == nil && simulator(id) != nil && (status == .free || status == .yours && now == .shutDown), detail: detail)
     }
+
+    public static let missingText = "Not on this Mac right now"
+
+    /// What to do when there is nothing to show, or nil. `settings` says where Settings is.
+    public func emptyText(settings: String) -> String? {
+        guard hasRead, problem == nil, rows.isEmpty, building.isEmpty else { return nil }
+        return simulators.isEmpty ? "\(noSimulators) Then add it in \(settings)." : "No simulators yet. Add the ones to share in \(settings)."
+    }
+    private func isMissing(_ id: String) -> Bool { hasRead && simulator(id) == nil }
+
+    /// The same for the part of Settings with the other simulators.
+    public var noOthersText: String { simulators.isEmpty ? noSimulators : "Nothing else. New simulators are made in Xcode." }
+    private var noSimulators: String { "There are no simulators on this Mac. Make one in Xcode." }
 
     public func status(of id: String) -> Status {
         if state.holds[id] != nil { return .yours }
@@ -106,6 +125,7 @@ import Observation
     /// The one sentence that says whose it is.
     public func sentence(for id: String) -> String {
         let row = row(id)
+        if isMissing(id) && !row.isBusy { return "It isn’t on this Mac right now, so it can’t be shown or started." }
         switch row.status {
         case .yours:
             if row.isBusy { return simulator(id)?.state == .running ? "Shutting down." : "Starting. This one is yours." }
@@ -131,13 +151,18 @@ import Observation
         let before = changes
         do {
             let found = try await host.simulators()
+            hasRead = true
             problem = nil
             guard before == changes else { return }
             if found != simulators { simulators = found }
+            await noticeNewCollection(found)
             await dropDeleted(found)
             followNames(found)
         } catch {
+            hasRead = true
             problem = error.localizedDescription
+            // Without Xcode none can be shown or started, whatever was there a second ago. The list is kept.
+            if error is XcodeMissing, before == changes { simulators = [] }
             return // Never guess from a reading that failed.
         }
         for id in state.leaving where !stopping.contains(id) { Task { await finishLeaving(id) } }
@@ -146,10 +171,25 @@ import Observation
         }
     }
 
+    /// After everything was cleared away, Xcode begins again with other simulators. Raafay's list and CI choices stay,
+    /// because that says nothing about what Raafay wants.
+    private func noticeNewCollection(_ found: [Simulator]) async {
+        guard let collection = await host.collection() else { return }
+        let present = Set(found.map(\.id)), isNew = state.collection != nil && state.collection != collection
+        var list = state.list
+        for index in list.indices {
+            if present.contains(list[index].id) { list[index].isLost = nil } else if isNew { list[index].isLost = true }
+        }
+        guard list != state.list || state.collection != collection else { return }
+        state.list = list; state.collection = collection
+        save()
+    }
+
     private func dropDeleted(_ found: [Simulator]) async {
         let present = Set(found.map(\.id))
         let known = Set(state.list.map(\.id)).union(state.holds.keys).union(state.leaving).union(state.turns.flatMap(\.simulators))
-        for id in known.subtracting(present) where await host.isDeleted(id) {
+        for id in known.subtracting(present) where listed(id)?.isLost != true {
+            guard await host.isDeleted(id) else { continue }
             let name = name(of: id)
             state.holds[id] = nil
             state.leaving.remove(id)
@@ -177,6 +217,8 @@ import Observation
     /// Starts a free simulator and makes it Raafay's. Also restarts one of Raafay's that was shut down some other way.
     public func start(_ id: String) async throws {
         let name = name(of: id), wasYours = state.holds[id] != nil
+        if let problem { throw HallError("Couldn’t start \(name). \(problem)") }
+        if isMissing(id) { throw HallError("\(name) isn’t on this Mac right now, so it can’t be started.") }
         switch status(of: id) {
         case .yours: guard simulator(id)?.state == .shutDown else { return }
         case .free: guard !state.leaving.contains(id), listed(id) != nil else { throw HallError("\(name) isn’t ready to start yet.") }
@@ -407,6 +449,13 @@ import Observation
     public func add(_ id: String) throws {
         guard let simulator = simulator(id) else { throw HallError("That simulator is no longer on this Mac.") }
         guard listed(id) == nil else { return }
+        // It takes the place of one that went away with all the others, and is kept for the same CI.
+        if let lost = state.list.firstIndex(where: { $0.isLost == true && Self.same($0.name, simulator.name) }) {
+            if let reason = whyBusy(state.list[lost].id) { throw HallError("The earlier \(simulator.name) is still on the list, and \(reason).") }
+            state.list[lost] = ListedSimulator(id: id, name: simulator.name, ciProject: state.list[lost].ciProject)
+            log("added", "You added the new \(simulator.name) to the list, in place of the earlier one.", [simulator.name])
+            return changed()
+        }
         guard !state.list.contains(where: { Self.same($0.name, simulator.name) }) else {
             throw HallError("There is already a simulator called \(simulator.name) on the list. Rename one of them in Xcode first.")
         }

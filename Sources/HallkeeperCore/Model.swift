@@ -21,6 +21,9 @@ public struct ListedSimulator: Identifiable, Equatable, Sendable, Codable {
     public var name: String
     /// The project whose CI it is kept for, or nil for any agent.
     public var ciProject: String?
+    /// It went away together with every other simulator, so Raafay didn't delete this one in particular.
+    /// It stays on the list until Raafay removes it, or adds a new one with the same name.
+    public var isLost: Bool?
 
     public init(id: String, name: String, ciProject: String? = nil) {
         self.id = id; self.name = name; self.ciProject = ciProject
@@ -88,6 +91,8 @@ public struct HallState: Equatable, Sendable, Codable {
     public var leaving: Set<String> = []
     /// Which start of the Mac this was saved in. Awake times mean nothing after a restart.
     public var bootID = ""
+    /// The collection of simulators the list was made from. See `SimulatorHost.collection`.
+    public var collection: String?
 
     public init() {}
 }

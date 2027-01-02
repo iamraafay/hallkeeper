@@ -144,10 +144,16 @@ public final class SampleHost: SimulatorHost, @unchecked Sendable {
         lock.withLock { if let index = entries.firstIndex(where: { $0.id == id }) { entries[index].state = state } }
     }
 
+    /// As when Xcode was removed.
+    public var isXcodeMissing = false
+    public var collectionName: String? = "made-up"
+
     public func simulators() async throws -> [Simulator] {
-        lock.withLock { entries }.filter { $0.deleted != true }.map { Simulator(id: $0.id, name: $0.name, system: $0.system ?? "iOS 27.2", state: $0.state ?? .shutDown) }
+        if isXcodeMissing { throw XcodeMissing() }
+        return lock.withLock { entries }.filter { $0.deleted != true }.map { Simulator(id: $0.id, name: $0.name, system: $0.system ?? "iOS 27.2", state: $0.state ?? .shutDown) }
     }
-    public func isDeleted(_ id: String) async -> Bool { entry(id) == nil }
+    public func isDeleted(_ id: String) async -> Bool { collectionName != nil && entry(id) == nil }
+    public func collection() async -> String? { collectionName }
     public func start(_ id: String) async throws { try await move(id, .starting, .running) }
     public func shutDown(_ id: String) async throws { try await move(id, .shuttingDown, .shutDown) }
     private func move(_ id: String, _ first: Simulator.State, _ last: Simulator.State) async throws {
