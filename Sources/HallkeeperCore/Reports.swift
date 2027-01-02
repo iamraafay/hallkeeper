@@ -65,13 +65,17 @@ enum ReportReader {
         }
         let home = (program as NSString).deletingLastPathComponent
         func isOwn(_ frame: [String: Any]) -> Bool {
-            guard let path = image(frame).flatMap({ string($0["path"]) }) else { return false }
+            // Everything an app does is inside these, so they say nothing about where it was.
+            let symbol = string(frame["symbol"]) ?? ""
+            guard symbol != "main", !symbol.hasSuffix("main()"), let path = image(frame).flatMap({ string($0["path"]) }) else { return false }
             return path == program || home.contains(".app") && path.hasPrefix(home + "/") || !isSystem(path) && !path.hasPrefix("/Volumes/VOLUME/")
         }
         // The first line of the app's own code. Above it is often only how Swift or iOS stops a program.
-        let place = (frames.first(where: isOwn) ?? frames.first).map { frame in
+        // When it crashed in iOS's code without any of its own, the way there counts.
+        let way = frames.first(where: isOwn).map { [$0] } ?? Array(frames.prefix(10))
+        let place = way.isEmpty ? nil : way.map { frame in
             string(frame["symbol"]) ?? "\(string(image(frame)?["name"]) ?? "?") + \((frame["imageOffset"] as? NSNumber)?.intValue ?? 0)"
-        }
+        }.joined(separator: "\n")
 
         let exception = body["exception"] as? [String: Any] ?? [:], end = body["termination"] as? [String: Any] ?? [:]
         var lines: [String] = []

@@ -39,9 +39,21 @@ import XCTest
     }
 
     /// The windows macOS shows about crashes belong to a program of its own.
-    private func crashWindows() -> [String] {
-        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
-            .compactMap { $0[kCGWindowOwnerName as String] as? String }.filter { ["UserNotificationCenter", "Problem Reporter", "ReportCrash"].contains($0) }
+    private func crashWindows() -> [Int: String] {
+        let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return Dictionary(all.compactMap { one in
+            guard let owner = one[kCGWindowOwnerName as String] as? String, ["UserNotificationCenter", "Problem Reporter", "ReportCrash"].contains(owner), let number = one[kCGWindowNumber as String] as? Int else { return nil }
+            return (number, "\(owner) \(one[kCGWindowBounds as String] ?? "")")
+        }, uniquingKeysWith: { $1 })
+    }
+    /// Closes them, so each crash starts with a clear screen.
+    private func clearWindows() async {
+        for _ in 0..<5 where !crashWindows().isEmpty {
+            for app in NSWorkspace.shared.runningApplications where app.localizedName == "UserNotificationCenter" || app.localizedName == "Problem Reporter" { app.forceTerminate() }
+            _ = try? await run("/bin/sh", ["-c", "killall -9 UserNotificationCenter 'Problem Reporter' 2>/dev/null; true"])
+            await settle(2)
+        }
+        print("Windows after clearing: \(crashWindows())")
     }
 
     // 29
@@ -72,14 +84,16 @@ import XCTest
         // Made-up time would never match a real report.
         scene.clock.now = Date()
         func crash() async throws -> Bool {
-            let before = crashWindows().count
+            await clearWindows()
+            let before = Set(crashWindows().keys)
             let found = Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? [])
-            scene.clock.now = Date()
             try await run("/usr/bin/open", ["-n", app.path])
             await eventually("a report", seconds: 60) { Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? []).subtracting(found).contains { $0.hasPrefix("Example-") } }
-            var showed = false
-            for _ in 0..<50 where !showed { showed = crashWindows().count > before; await settle(0.2) }
-            return showed
+            var new: [Int: String] = [:]
+            for _ in 0..<50 where new.isEmpty { new = crashWindows().filter { !before.contains($0.key) }; await settle(0.2) }
+            print("With \(setting.read().map { String(decoding: $0, as: UTF8.self) }?.components(separatedBy: "\n").first { $0.contains("<string>") } ?? "no value"): \(new)")
+            scene.clock.now = Date()
+            return !new.isEmpty
         }
         let usual = try await crash()
         print("macOS showed a window: \(usual)")
@@ -133,7 +147,7 @@ import XCTest
         @inline(never) func crashOnPurpose() { fatalError("on purpose") }
         final class Delegate: UIResponder, UIApplicationDelegate {
             func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { crashOnPurpose() }; return true
+                crashOnPurpose(); return true
             }
         }
         UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))

@@ -102,6 +102,12 @@ struct Report {
         XCTAssertNotEqual(place { $0.symbol = nil }, place { $0.symbol = nil; $0.offset = 8000 }, "without names")
         XCTAssertNil(place { $0.extra = ["threads": [], "faultingThread": 0] })
         XCTAssertFalse(place()!.contains("ListView"), "no names from the code are saved")
+        // In iOS's own code, with only the beginning of the app below it.
+        func deep(_ name: String, _ main: String = "main") -> String? {
+            place { $0.extra = ["faultingThread": 0, "threads": [["frames": [["imageOffset": 1, "symbol": "abort", "imageIndex": 1], ["imageOffset": 2, "symbol": name, "imageIndex": 1], ["imageOffset": 3, "symbol": main, "imageIndex": 0]]]]] }
+        }
+        XCTAssertEqual(deep("drawText"), deep("drawText")); XCTAssertNotEqual(deep("drawText"), deep("playSound"))
+        XCTAssertNotEqual(deep("drawText", "static NotesApp.$main()"), deep("playSound", "static NotesApp.$main()"))
         // Where an exception was thrown counts, not where the program ended.
         let thrown: [String: Any] = ["lastExceptionBacktrace": [["imageOffset": 1, "symbol": "objc_exception_throw", "imageIndex": 1], ["imageOffset": 2, "symbol": "Store.save()", "imageIndex": 0]]]
         XCTAssertEqual(place { $0.extra = thrown }, place { $0.extra = thrown; $0.symbol = "main" })
