@@ -1,11 +1,13 @@
 #!/bin/bash
 # Builds Hallkeeper.app into build/. Add --test-build for the version that can load
 # made-up simulators and a test clock ("Hallkeeper Test.app").
+# HALLKEEPER_SIGN is the Developer ID to sign with, as scripts/release.sh does. Without it, the app runs on this Mac,
+# but macOS blocks copies that others download.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The release tag is this with a v in front.
-version=0.2.0
+version=0.2.1
 
 name="Hallkeeper" configuration=release id=com.raafay.hallkeeper
 case "${1:-}" in
@@ -45,6 +47,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSDesktopFolderUsageDescription</key><string>Screenshots you take are saved to the Desktop.</string>
 </dict></plist>
 PLIST
-codesign --force --sign - "$app/Contents/Helpers/hallkeeper"
-codesign --force --sign - "$app"
+# Apple checks only apps with the hardened runtime. Everything Hallkeeper loads is Apple's own, so it needs no exceptions.
+sign=(codesign --force --options runtime --sign "${HALLKEEPER_SIGN:--}")
+# Apple's own time, so the signature stays good after the certificate runs out.
+[ -z "${HALLKEEPER_SIGN:-}" ] || sign+=(--timestamp)
+"${sign[@]}" --identifier "$id.command" "$app/Contents/Helpers/hallkeeper"
+"${sign[@]}" "$app"
 echo "Built $app ($commit)"
