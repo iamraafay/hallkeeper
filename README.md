@@ -168,6 +168,10 @@ For the first, add `HALLKEEPER_WAIT=130` to do everything again 130 seconds afte
 
 Set `HALLKEEPER_PICTURES=<folder>` to keep pictures of the windows from either kind of test.
 
+## Release
+
+A tag doesn't publish anything by itself. `scripts/release.sh`, run on a Mac with the tag checked out, builds the app, signs it, has Apple check it, and puts it on GitHub. That way no certificate or key is ever on GitHub. The top of the script says what it needs. `--dry-run` does everything except publishing.
+
 ## Test builds
 
 A test build can show made-up simulators and turns, and use a clock you control. It has its own name, settings and history, so it never mixes with the real one.
