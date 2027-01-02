@@ -254,7 +254,7 @@ import XCTest
             try Self.project(name).write(to: project.appendingPathComponent("project.pbxproj"), atomically: true, encoding: .utf8)
             try await run("/usr/bin/xcrun", ["xcodebuild", "-quiet", "-project", project.path, "-target", name, "-configuration", "Debug", "-sdk", "iphonesimulator", "ARCHS=arm64", "ENABLE_XOJIT_PREVIEWS=YES", "ENABLE_DEBUG_DYLIB=YES", "SYMROOT=\(place.path)/built", "OBJROOT=\(place.path)/parts", "build"])
             let app = place.appendingPathComponent("built/Debug-iphonesimulator/\(name).app")
-            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("\(name).debug.dylib").path), "not the kind of build this is about: \(try FileManager.default.contentsOfDirectory(atPath: app.path))")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("\(name).debug.dylib").path), "not the kind of build this is about: \((try? FileManager.default.contentsOfDirectory(atPath: app.path)) ?? [])")
             try await run("/usr/bin/xcrun", ["simctl", "install", device, app.path])
             var places: [String: String] = [:]
             for way in ["timer", "notification", "own"] {
