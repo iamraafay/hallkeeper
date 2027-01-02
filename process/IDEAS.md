@@ -21,7 +21,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. Agents taking turns is next. Left to fix: on a sideways iPhone, a very long simulator name pushes the typing field under Safari's bar |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. The first build to try, [v0.1.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.1.0), has both, and says when Xcode or the simulators are missing. Agents taking turns is next. Left to fix: on a sideways iPhone, a very long simulator name pushes the typing field under Safari's bar |
 
 ## Ideas
 
