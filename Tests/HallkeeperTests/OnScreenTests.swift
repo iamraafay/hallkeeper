@@ -35,7 +35,9 @@ import XCTest
     /// The menu bar takes a moment to place a new item, and a panel can't open under one without a place.
     /// These tests add and remove an item every few seconds, so press again if it wasn't ready.
     private func openPanel() async {
-        await eventually("menu bar place") { (bar.itemFrame?.minY ?? 0) > 100 }
+        let first = bar.itemFrame, began = Date()
+        await eventually("menu bar place") { bar.hasPlace }
+        print("The key went from \(String(describing: first)) to \(String(describing: bar.itemFrame)) in \(Date().timeIntervalSince(began)) seconds")
         for press in 1...5 {
             bar.toggle()
             await settle(0.5)
@@ -66,6 +68,25 @@ import XCTest
         XCTAssertFalse(bar.isOpen)
         XCTAssertEqual(live("A")?.isVisible, true)
         picture(live("A"), "window-yours-light")
+    }
+
+    /// macOS puts a new key above the screen at first. Its panel would be cut off, so it waits for a place.
+    func testAKeyWithoutAPlace() async throws {
+        try await open()
+        let screen = try XCTUnwrap(NSScreen.main)
+        let key = NSWindow(contentRect: CGRect(x: screen.frame.minX, y: screen.frame.maxY + 4, width: 40, height: 24), styleMask: .borderless, backing: .buffered, defer: false)
+        key.isReleasedWhenClosed = false
+        key.contentView = NSView()
+        bar.open(under: key.contentView!)
+        await settle(0.3)
+        XCTAssertFalse(bar.isOpen)
+        key.setFrameOrigin(CGPoint(x: screen.frame.minX, y: screen.visibleFrame.maxY))
+        key.orderFrontRegardless()
+        bar.open(under: key.contentView!)
+        await settle(0.5)
+        XCTAssertTrue(bar.isOpen)
+        assertOnScreen(bar.panelWindow, "panel")
+        bar.popover.close(); key.close()
     }
 
     /// Opens the panel under keys at both ends and the middle of every display's menu bar.

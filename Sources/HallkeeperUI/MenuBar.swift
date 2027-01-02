@@ -60,6 +60,7 @@ import SwiftUI
     }
 
     func open(under view: NSView) {
+        guard Self.isOnAScreen(view) else { return }
         comeForward()
         // Without this the panel copies the menu bar, which can be dark on a light Mac.
         popover.appearance = NSApp.effectiveAppearance
@@ -69,6 +70,13 @@ import SwiftUI
         popover.contentSize = panel.size
         popover.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         panel.opened()
+    }
+
+    /// A new key is above the screen until macOS gives it a place. The panel would open up there too, with its top cut off.
+    static func isOnAScreen(_ view: NSView) -> Bool {
+        guard let window = view.window else { return false }
+        let key = window.convertToScreen(view.convert(view.bounds, to: nil))
+        return NSScreen.screens.contains { $0.frame.contains(CGPoint(x: key.midX, y: key.minY - 1)) }
     }
 
     /// The panel's full size, or less on a small screen. `space` is the screen without the menu bar and Dock.
@@ -83,6 +91,7 @@ import SwiftUI
     public func popoverDidClose(_ notification: Notification) { panel.closed() }
 
     var isOpen: Bool { popover.isShown }
+    var hasPlace: Bool { item?.button.map(Self.isOnAScreen) ?? false }
     var itemFrame: CGRect? { item?.button?.window?.frame }
     var title: String { item?.button?.title ?? "" }
     var panelWindow: NSWindow? { popover.contentViewController?.view.window }
