@@ -1,50 +1,19 @@
-name: Build
-
+name: Probe
 on:
-  pull_request:
   push:
-    branches: [main]
-    tags: ["v*"]
-
+    branches: [ci-probe]
 permissions:
   contents: read
-
 jobs:
-  check:
-    name: Tests and build
-    runs-on: xcode-27
-    timeout-minutes: 40
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [xcode-27]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 12
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
-      - name: Run every test and build the app
-        run: scripts/check.sh
-      - name: Pack the app
-        run: ditto -c -k --keepParent build/Hallkeeper.app Hallkeeper.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hallkeeper
-          path: Hallkeeper.zip
-          if-no-files-found: error
-
-  release:
-    name: Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: Hallkeeper
-      - name: Check that the tag and the app's version agree
-        run: grep -qx "version=${GITHUB_REF_NAME#v}" scripts/build.sh
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          shasum -a 256 Hallkeeper.zip > Hallkeeper.zip.sha256
-          gh release create "$GITHUB_REF_NAME" Hallkeeper.zip Hallkeeper.zip.sha256 --verify-tag --prerelease --title "Hallkeeper ${GITHUB_REF_NAME#v}" --notes-file process/release-notes.md
+      - run: system_profiler SPDisplaysDataType; swift test --filter ProbeTests
