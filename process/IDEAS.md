@@ -21,7 +21,7 @@ In build order.
 
 | Story | Status | File | QA results | Pull request | Notes |
 |---|---|---|---|---|---|
-| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. The first build to try, [v0.1.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.1.0), has both, and says when Xcode or the simulators are missing. Agents taking turns is next. Left to fix: on a sideways iPhone, a very long simulator name pushes the typing field under Safari's bar |
+| 001 Version 1 | building | [001](stories/001-version-1.md) | | [Step 2](https://github.com/iamraafay/hallkeeper/pull/1), [phone page](https://github.com/iamraafay/hallkeeper/pull/2), [step 3](https://github.com/iamraafay/hallkeeper/pull/7) | Step 1, the trial, is done: [results](https://github.com/iamraafay/hallkeeper/blob/live-screen-trial/Trial/README.md). Step 2, the menu and live screens, is merged. Step 4, the phone page, is merged too, ahead of step 3. The first build to try, [v0.1.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.1.0), has both, and says when Xcode or the simulators are missing. Step 3, agents taking turns, is merged and in [v0.2.0](https://github.com/iamraafay/hallkeeper/releases/tag/v0.2.0). Raafay asked for the release before QA tested it, so QA’s round and a test with two real agents are still to do. Step 5, crashes, is next |
 
 ## Ideas
 
@@ -49,6 +49,7 @@ Newest first. Include ideas that were turned down, and why. Include process rule
 |---|---|---|
 | 2027-01-01 | The phone page works only through Tailscale, even at home | On plain Wi-Fi, someone with the right tools could watch the screens and control the simulators |
 | 2027-01-01 | Accept that an agent in the Claude desktop app may slip past the line | Blocking there is untested. The other way would probably turn off Claude's own simulator panel for Raafay |
+| 2027-01-02 | Step 3 is released before QA tests it | Raafay wants to try it. The release notes say what hasn’t been tested |
 | 2027-01-01 | Step 2 is merged | QA passed it, and Raafay approved it |
 | 2026-12-31 | Build version 1, one pull request for each step | The trial's live screen, control and crash setting worked |
 | 2026-12-31 | The repository is public | Raafay is building in public |
