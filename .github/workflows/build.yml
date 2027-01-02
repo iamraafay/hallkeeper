@@ -18,6 +18,8 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # Nobody is looking at this Mac's screen.
       HALLKEEPER_ON_SCREEN: 1
+      # Nor are its crash setting and simulators anybody's.
+      HALLKEEPER_REAL_CRASHES: 1
     steps:
       - uses: actions/checkout@v4
       - name: Run every test and build the app

@@ -34,6 +34,10 @@ import Observation
     @ObservationIgnored public let host: SimulatorHost
     @ObservationIgnored public let processes: ProcessHost
     @ObservationIgnored private let storage: Storage
+    /// macOS's crash windows. Without it, the switch can't be turned on.
+    @ObservationIgnored public var popups: PopupSetting?
+    @ObservationIgnored public var notifier: Notifier?
+    public internal(set) var isChangingPopups = false
     /// Turns whose builds are being stopped right now.
     @ObservationIgnored var cleaning: Set<String> = []
 
@@ -47,10 +51,13 @@ import Observation
             for turn in state.turns { forget(turn.agent, turn.session, "turn ended") }
             for request in state.waiting { forget(request.agent, request.session, "place in line is gone") }
             state.holds = [:]; state.turns = []; state.waiting = []; state.leaving = []; state.ending = []
+            // Nothing ran in them any more by the time the Mac was on again.
+            for id in Set(state.holdings.map(\.simulator)) { release(id, at: clock.now.timeIntervalSince1970 - clock.awake) }
             state.bootID = clock.bootID
             if !names.isEmpty { log("freed", "The Mac restarted, so \(Self.join(names)) \(names.count == 1 ? "is" : "are") no longer yours.", names) }
             save()
         }
+        rememberHoldings()
     }
 
     // MARK: What the windows show
@@ -202,6 +209,7 @@ import Observation
             let name = name(of: id)
             state.holds[id] = nil
             state.leaving.remove(id)
+            release(id)
             for index in state.turns.indices where state.turns[index].simulators.contains(id) {
                 state.turns[index].simulators.removeAll { $0 == id }
                 tell(state.turns[index].agent, state.turns[index].session, "\(name) was deleted in Xcode, so you no longer have it. Your turn goes on.")
@@ -359,6 +367,7 @@ import Observation
             notice = "Couldn’t shut down \(name(of: id)). \(error.localizedDescription)"
         }
         state.leaving.remove(id)
+        release(id)
         changed()
         beginTurns()
     }
@@ -550,8 +559,9 @@ import Observation
         lastTurns[id] = nil; fingers[id] = nil
     }
     func changed() { changes += 1; save() }
+    func saveNow() throws { try storage.save(state) }
     func save() {
-        do { try storage.save(state) } catch { notice = "Couldn’t save. \(error.localizedDescription)" }
+        do { try saveNow() } catch { notice = "Couldn’t save. \(error.localizedDescription)" }
     }
     /// Keeps something in the record that isn't about one simulator, such as pairing a phone.
     public func note(_ kind: String, _ text: String) { log(kind, text) }
@@ -568,6 +578,7 @@ import Observation
     public func load(list: [ListedSimulator], turns: [Turn], waiting: [Request], holds: [String: Hold], events: [Event]?) {
         state.list = list; state.turns = turns; state.waiting = waiting; state.holds = holds; state.leaving = []; state.ending = []
         if let events { record = events }
+        rememberHoldings()
         changed()
     }
     #endif

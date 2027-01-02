@@ -2,7 +2,7 @@
 
 A Mac menu bar app for iOS simulators. See and control them from your Mac or your phone, and make AI agents take turns with them instead of fighting over them.
 
-**Version 1 is being built, one step at a time.** What works today is the menu, the list and the live screens on the Mac, the same on an iPhone or iPad, and agents taking turns. Crash reports come next. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
+**Version 1 is being built, one step at a time.** What works today is the menu, the list and the live screens on the Mac, the same on an iPhone or iPad, agents taking turns, and crash reports that reach the right agent. The [version 1 story](process/stories/001-version-1.md) says what the whole version will do, and [Ideas](process/IDEAS.md) shows where everything stands.
 
 It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://github.com/freddi-kit/xq). It isn't a fork of either.
 
@@ -16,6 +16,7 @@ It takes inspiration from [SimDeck](https://simdeck.sh/guide/) and [xq](https://
 - **Agents take turns:** one line for the whole Mac. At most two agents at once, and never two of the same role.
 - **Take Control:** take a simulator from an agent, after a question. The agent is told.
 - **Move to Front:** put anyone who waits in line first.
+- **Crashes:** one quiet line for each, and the report goes to the agent whose simulator it was. A switch turns off macOS's crash pop-ups.
 
 The list starts empty. Add simulators in Settings. Hallkeeper never creates or deletes one. It erases one only when a QA agent asks for that, on a simulator it has at that moment.
 
@@ -36,6 +37,31 @@ If the picture falls more than about 2 seconds behind, the page says so and take
 iOS ignores touches for about half a second while it turns. So after Rotate, the window and the page show "Turning…" and take no taps for a moment. Each press turns the simulator from how it stands then, whoever turned it last.
 
 If the Mac goes quiet, the page says so within 10 seconds, takes no taps, and comes back by itself.
+
+## Crashes
+
+When an app crashes in an agent's simulator, the menu shows one line, and that agent gets the report with its next answer from the command, even if its turn is over by then. The report goes to whoever had the simulator when it crashed.
+
+If the same app crashes at the same place in its code three times in one story, you get one notification, and no more for that crash. macOS asks whether Hallkeeper may notify you when the first one comes. If you say no, the line in the menu still counts them.
+
+### The switch for pop-ups
+
+In Settings, "Turn off crash pop-ups for every app on this Mac" is off until you turn it on. macOS has only one such setting, for all your apps. While the switch is on, a crash of any other app, or in a simulator of yours, shows one line in the menu instead and goes to no agent.
+
+Hallkeeper remembers the setting as it was and puts exactly that back when you turn the switch off or quit Hallkeeper. Open Hallkeeper again, and the switch does what it did before.
+
+**Before you remove Hallkeeper,** quit it with the button in Settings. If it was deleted or stopped some other way, this puts macOS back to how a new Mac is:
+
+```bash
+defaults delete com.apple.CrashReporter DialogType; launchctl kickstart -k gui/$(id -u)/com.apple.ReportCrash
+```
+
+### What it reads and keeps
+
+- It reads the reports in `~/Library/Logs/DiagnosticReports`, where macOS writes those of your apps and of simulators. It changes and deletes none, and sends nothing anywhere.
+- History keeps only the one line. The agent's copy of the report waits in Hallkeeper's data folder until the agent has read it. Each agent gets at most the last five, and a crash that repeats counts as one.
+- Background programs of iOS and macOS are left out. They stop dozens of times a day, mostly when a simulator shuts down. So are reports of something that an app survived.
+- What crashed while Hallkeeper was closed still reaches the agent when you open it.
 
 ## For agents
 
@@ -137,6 +163,8 @@ scripts/check.sh
 
 This runs every test, builds the app, and checks that the test hooks below aren't in it. Some tests start and stop small programs of their own, called `xcodebuild` and `claude`, in a temporary folder. It starts no simulator and shows nothing on the Mac's screen: the tests draw the real panel and windows without opening them, and fail if one shows.
 
+Two tests crash an app of their own, one on the Mac and one in a simulator, and try macOS's real crash setting. They run only on GitHub's Mac. All other tests use made-up reports and a made-up setting.
+
 Six tests check where macOS puts the panel, the windows and the question before taking over. They show windows and a second key in the menu bar for about a minute, so here they only run when you ask for them. GitHub runs them every time:
 
 ```bash
@@ -199,6 +227,7 @@ open "build/Hallkeeper Test.app" --args --sample "$PWD/sample.json" --clock "$PW
 | `--only <IDs>` | Sees only these real simulators, separated by commas |
 | `--phone here` | Serves the phone page to this Mac only, without Tailscale. `off` and `missing` show what Settings says then |
 | `--pairing-link <file>` | Writes what the code on the screen says to the file, for a test that can't scan |
+| `--reports <folder>` | Reads crash reports there. A test build never reads the Mac's own, never changes its crash setting, and writes notifications to a file in its data folder |
 | `--behind` | Never comes to the front by itself, so it doesn't take the keyboard from whoever is using the Mac |
 
 A sample file. Every part except a simulator's `name`, and a turn's `role` and `project`, is optional:

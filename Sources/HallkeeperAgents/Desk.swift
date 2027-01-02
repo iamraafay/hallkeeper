@@ -12,8 +12,8 @@ import HallkeeperCore
         var answer: Answer
         do { answer = try await act(question, named, session) } catch { answer = Answer(error.localizedDescription, exit: .refused) }
         if question.action == .holding {
-            // Only the command tells the agent for good. This is a first hint of why it is stopped.
-            answer.text = hall.messages(for: session, []).map(\.text).joined(separator: "\n")
+            // Only the command tells the agent for good. This is a first hint of why it is stopped, and a crash isn't a reason.
+            answer.text = hall.messages(for: session, []).filter { $0.crash == nil }.map(\.text).joined(separator: "\n")
             return answer
         }
         guard !answer.isPending else { return answer }

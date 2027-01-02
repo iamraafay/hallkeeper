@@ -29,6 +29,9 @@ import HallkeeperUI
         var clock: HallClock = MacClock()
         var eachSecond: (Hall) -> Void = { _ in }
         var look = Tailscale.now
+        var reports = ReportFolder.mac
+        var popups: PopupSetting = MacPopups()
+        var notifier: Notifier = MacNotifications()
         #if TEST_BUILD
         let options = TestOptions(CommandLine.arguments)
         // Never the same saved data as the version people use.
@@ -37,6 +40,9 @@ import HallkeeperUI
         if let file = options.clock { clock = TestClock(file: file) }
         host = XcodeHost(only: options.only)
         staysBehind = options.behind
+        reports = ReportFolder([options.reports ?? folder.appendingPathComponent("Reports")])
+        popups = SamplePopups(file: folder.appendingPathComponent("crash-setting.plist"))
+        notifier = SampleNotifications(file: folder.appendingPathComponent("notifications.txt"))
         if let phone = options.phone { look = { phone } }
         if let file = options.sample {
             if try Sample(file: file).simulators != nil { host = SampleHost() }
@@ -48,6 +54,8 @@ import HallkeeperUI
         guard storage.claim() else { NSApp.terminate(nil); return } // Already open.
         let hall = try Hall(host: host, clock: clock, processes: MacProcesses(), storage: storage)
         self.hall = hall
+        hall.popups = popups; hall.notifier = notifier
+        Task { await hall.applyPopups() }
         let phones = Phones(hall: hall, folder: folder, screenshotFolder: screenshots, look: look)
         #if TEST_BUILD
         if let file = options.link {
@@ -64,6 +72,7 @@ import HallkeeperUI
             isRefreshing = true
             Task { @MainActor in
                 await hall.refresh()
+                await hall.lookForCrashes(in: reports)
                 phones.refresh()
                 eachSecond(hall)
                 hall.saveIfNeeded()
@@ -76,6 +85,15 @@ import HallkeeperUI
         timer.map { RunLoop.main.add($0, forMode: .common) }
     }
 
+    /// Puts macOS's crash setting back first, if it was changed. Quitting never waits long for it.
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        guard let hall, hall.state.popups != nil else { return .terminateNow }
+        var isAnswered = false
+        let answer = { if !isAnswered { isAnswered = true; app.reply(toApplicationShouldTerminate: true) } }
+        Task { @MainActor in await hall.leavePopups(); answer() }
+        Task { @MainActor in try? await Task.sleep(for: .seconds(4)); answer() }
+        return .terminateLater
+    }
     func applicationWillTerminate(_ notification: Notification) { door?.close(); hall?.saveIfNeeded() }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 }

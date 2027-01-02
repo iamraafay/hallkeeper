@@ -31,6 +31,7 @@ public struct Command {
 
         Never create, copy, delete, rename or erase a simulator yourself. Hallkeeper starts yours and shuts them down. Use them by the ID you are given.
         A turn ends when you give it back, when its time is up, or when your session closes.
+        If an app crashes in one of your simulators, your next answer brings its report.
         With more than one turn in a session, say which with --role, --project and --story.
 
         Ends with 0: done. 1: refused. 2: not understood. 3: still in line. 4: Hallkeeper is closed.
