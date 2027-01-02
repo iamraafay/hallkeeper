@@ -105,7 +105,7 @@ function draw() {
   const { rows, building, waiting } = mac
   const isOn = row => row.isRunning || row.isBusy || !['free', 'ci'].includes(row.status)
   $('list-problem').hidden = !(mac.problem ?? listNote); put($('list-problem'), mac.problem ?? listNote ?? '')
-  $('empty').hidden = rows.length + building.length > 0
+  $('empty').hidden = !mac.empty; put($('empty'), mac.empty ?? '')
 
   fill($('running'), rows.filter(isOn), row => {
     const card = copy('<div class="card"><div class="shot"><canvas aria-hidden="true" width="1" height="2"></canvas></div><button><strong></strong><span class="status"></span></button></div>')
@@ -125,7 +125,7 @@ function draw() {
   }, (line, row) => {
     const [name, status] = line.firstElementChild.children
     put(name, row.name); put(status, row.status === 'ci' ? tidy(`Kept for CI · ${row.detail}`) : words(row)); status.className = 'status ' + row.status
-    line.lastElementChild.hidden = row.status === 'ci'; line.lastElementChild.ariaLabel = `Start ${row.name}`
+    line.lastElementChild.hidden = !row.canStart; line.lastElementChild.ariaLabel = `Start ${row.name}`
   })
   $('building-part').hidden = !building.length
   fill($('building'), building, () => copy('<li><div><strong></strong></div></li>'), (line, turn) => put(line.querySelector('strong'), tidy(turn.detail)))
@@ -161,10 +161,10 @@ function drawOne(row) {
   const isYours = row.status === 'yours', can = canControl()
   put($('name'), row.name); put($('status'), words(row)); $('status').className = 'status ' + row.status
   put($('sentence'), row.sentence)
-  const problem = row.problem ?? note
+  const problem = row.problem ?? note ?? mac.problem
   $('problem').hidden = !problem; put($('problem'), problem ?? '')
-  const shown = isYours ? (row.isRunning || row.isBusy ? ['home', 'keyboard', 'rotate', 'screenshot', 'done'] : ['start', 'done'])
-    : row.status === 'free' ? ['start'] : row.question ? ['take'] : []
+  const shown = isYours ? (row.isRunning || row.isBusy ? ['home', 'keyboard', 'rotate', 'screenshot', 'done'] : row.canStart ? ['start', 'done'] : ['done'])
+    : row.canStart ? ['start'] : row.question ? ['take'] : []
   for (const button of $('buttons').children) {
     button.hidden = !shown.includes(button.dataset.do)
     button.disabled = row.isBusy || (['home', 'keyboard', 'rotate', 'screenshot'].includes(button.dataset.do) && !(can && picture && !isBehind()))

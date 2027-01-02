@@ -53,6 +53,33 @@ import XCTest
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(part), "\(what) is at \(part), but the screen is \(screen.visibleFrame)", file: file, line: line)
     }
 
+    func testWithoutXcodeAndWithoutSimulators() async throws {
+        try await open(#"{"simulators": [{"name": "A"}, {"name": "B", "listed": false}]}"#)
+        await openPanel()
+        func words(_ section: PanelSection) async -> [String] { bar.panel.section = section; await settle(0.5); return Reader.words(in: bar.panelWindow) }
+        func has(_ part: String, _ words: [String]) -> Bool { words.contains { $0.contains(part) } }
+        scene.host.isXcodeMissing = true
+        await scene.hall.refresh()
+        var seen = await words(.now)
+        XCTAssertTrue(has("Xcode is missing", seen) && has("Not on this Mac right now", seen), "\(seen)")
+        XCTAssertFalse(has("Start A", seen), "\(seen)")
+        seen = await words(.settings)
+        XCTAssertTrue(has("Xcode is missing", seen) && has("Remove A", seen), "\(seen)")
+        XCTAssertFalse(has("Also on this Mac", seen) || has("Add B", seen), "\(seen)")
+        scene.host.isXcodeMissing = false
+        await scene.hall.refresh()
+        seen = await words(.now)
+        XCTAssertTrue(has("Start A", seen), "\(seen)"); XCTAssertFalse(has("Xcode is missing", seen))
+        seen = await words(.settings)
+        XCTAssertTrue(has("Add B", seen), "\(seen)")
+        try scene.load(#"{"simulators": []}"#)
+        await scene.hall.refresh()
+        seen = await words(.now)
+        XCTAssertTrue(has("There are no simulators on this Mac. Make one in Xcode. Then add it in Settings.", seen), "\(seen)")
+        seen = await words(.settings)
+        XCTAssertTrue(has("There are no simulators on this Mac. Make one in Xcode.", seen), "\(seen)")
+    }
+
     /// Opens the panel under keys at both ends and the middle of every display's menu bar.
     func testThePanelStaysOnScreen() async throws {
         try await open()

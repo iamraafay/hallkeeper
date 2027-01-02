@@ -9,15 +9,13 @@ import IOSurface
 public final class XcodeHost: SimulatorHost, @unchecked Sendable {
     /// Calls into CoreSimulator can wait on its service, so they stay off the main thread.
     private let queue = DispatchQueue(label: "simulators", attributes: .concurrent)
-    private let developerDir: String
+    private let place: XcodePlace
     /// Test builds can limit the app to a few simulators, so a test never touches the others.
     private let only: Set<String>?
 
     public init(only: Set<String>? = nil) {
         self.only = only
-        let chosen = ProcessInfo.processInfo.environment["DEVELOPER_DIR"]
-            ?? (try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link"))
-        developerDir = chosen ?? "/Applications/Xcode.app/Contents/Developer"
+        place = XcodePlace()
     }
 
     private func run<T>(_ work: @escaping () throws -> T) async throws -> T {
@@ -29,7 +27,7 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
     private func devices() throws -> [HKDevice] {
         var error: NSError?
         var found: [HKDevice] = []
-        guard HKEachDevice(developerDir, &error, { found.append($0) }) else {
+        guard HKEachDevice(try place.developerDir(), &error, { found.append($0) }) else {
             throw HallError(error?.localizedDescription ?? "Xcode’s simulators couldn’t be read.")
         }
         return only.map { ids in found.filter { ids.contains($0.udid().uuidString) } } ?? found
@@ -43,19 +41,18 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
 
     public func simulators() async throws -> [Simulator] {
         try await run { [self] in
-            try devices().compactMap { device in
+            place.real(try devices().compactMap { device in
                 // No runtime means its iOS version was removed from Xcode, so it can't run.
                 guard let system = device.runtime()?.name() else { return nil }
                 let state: Simulator.State = switch device.state() { case 2: .starting; case 3: .running; case 4: .shuttingDown; default: .shutDown }
                 return Simulator(id: device.udid().uuidString, name: device.name(), system: system, state: state)
-            }
+            })
         }
     }
+    public func collection() async -> String? { place.collection() }
 
     public func isDeleted(_ id: String) async -> Bool {
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Developer/CoreSimulator/Devices/\(id)")
-        let listed = (try? await run { [self] in try devices().contains { $0.udid().uuidString == id } }) ?? true
-        return !listed && !FileManager.default.fileExists(atPath: folder.path)
+        place.isDeleted(id)
     }
 
     public func start(_ id: String) async throws { try await simctl("boot", id, wanted: 3) }
@@ -65,7 +62,7 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
 
     private func simctl(_ action: String, _ id: String, wanted: UInt64) async throws {
         try await run { [self] in
-            let device = try device(id)
+            let device = try device(id), developerDir = try place.developerDir()
             let process = Process(), errors = Pipe()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
             process.arguments = ["simctl", action, id]

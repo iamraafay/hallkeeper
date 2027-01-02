@@ -158,12 +158,12 @@ import HallkeeperCore
         struct Row: Encodable {
             var id, name, status, title, sentence: String
             var detail, problem: String?
-            var isRunning, isBusy: Bool
+            var isRunning, isBusy, canStart: Bool
             var question: Question?
         }
         struct Line: Encodable { var id, title, detail: String }
         var beat: Double
-        var problem: String?
+        var problem, empty: String?
         var rows: [Row], building, waiting: [Line]
     }
 
@@ -171,10 +171,10 @@ import HallkeeperCore
         let rows = hall.rows.map { row in
             let status = switch row.status { case .free: "free"; case .freeForCI: "ci"; case .yours: "yours"; case .inUse: "inUse"; case .outside: "outside" }
             return State.Row(id: row.id, name: row.name, status: status, title: row.status.title, sentence: hall.sentence(for: row.id), detail: row.detail,
-                             problem: hall.inputProblems[row.id], isRunning: row.isRunning, isBusy: row.isBusy,
+                             problem: hall.inputProblems[row.id], isRunning: row.isRunning, isBusy: row.isBusy, canStart: row.canStart,
                              question: hall.takeOverQuestion(for: row.id).map { .init(turn: $0.turn.id, title: $0.title, message: $0.message) })
         }
-        let state = State(beat: Self.beat, problem: hall.problem, rows: rows,
+        let state = State(beat: Self.beat, problem: hall.problem, empty: hall.emptyText(settings: "Hallkeeper’s Settings on your Mac"), rows: rows,
                           building: hall.building.map { .init(id: $0.id, title: "Building", detail: hall.describe($0)) },
                           waiting: hall.state.waiting.map { .init(id: $0.id, title: [$0.agent.title, $0.agent.story].compactMap { $0 }.joined(separator: " · "), detail: hall.needs($0)) })
         return .init(body: (try? JSONEncoder().encode(state)) ?? Data())

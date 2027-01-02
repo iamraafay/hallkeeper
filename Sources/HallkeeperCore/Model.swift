@@ -21,6 +21,9 @@ public struct ListedSimulator: Identifiable, Equatable, Sendable, Codable {
     public var name: String
     /// The project whose CI it is kept for, or nil for any agent.
     public var ciProject: String?
+    /// It went away together with every other simulator, so Raafay didn't delete this one in particular.
+    /// It stays on the list until Raafay removes it, or adds a new one with the same name.
+    public var isLost: Bool?
 
     public init(id: String, name: String, ciProject: String? = nil) {
         self.id = id; self.name = name; self.ciProject = ciProject
@@ -134,6 +137,8 @@ public struct HallState: Equatable, Sendable, Codable {
     public var messages: [Message] = []
     /// Minutes for each role, where Raafay changed them.
     public var limits: [String: Int] = [:]
+    /// The collection of simulators the list was made from. See `SimulatorHost.collection`.
+    public var collection: String?
 
     public init() {}
 
@@ -144,6 +149,7 @@ public struct HallState: Equatable, Sendable, Codable {
         list = try part(.list, []); turns = try part(.turns, []); waiting = try part(.waiting, [])
         holds = try part(.holds, [:]); leaving = try part(.leaving, []); bootID = try part(.bootID, "")
         ending = try part(.ending, []); messages = try part(.messages, []); limits = try part(.limits, [:])
+        collection = try file.decodeIfPresent(String.self, forKey: .collection)
     }
 }
 

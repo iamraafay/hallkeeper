@@ -126,9 +126,7 @@ struct NowView: View {
     var body: some View {
         let hall = model.hall, rows = hall.rows
         VStack(alignment: .leading, spacing: 12) {
-            if rows.isEmpty && hall.building.isEmpty {
-                Text("No simulators yet. Add the ones to share in Settings.").foregroundStyle(.secondary)
-            }
+            if let text = hall.emptyText(settings: "Settings") { Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             ForEach(rows) { row in
                 HStack(spacing: 10) {
                     Group {
@@ -145,9 +143,11 @@ struct NowView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
-                    Button(title(row)) { openWindow(row.id, row.status == .free) }
-                        .disabled(row.isBusy && row.status == .free)
-                        .accessibilityLabel("\(title(row)) \(row.name)")
+                    if row.status != .free || row.canStart || row.isBusy {
+                        Button(title(row)) { openWindow(row.id, row.status == .free) }
+                            .disabled(row.isBusy && row.status == .free)
+                            .accessibilityLabel("\(title(row)) \(row.name)")
+                    }
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { if row.isRunning { openWindow(row.id, false) } }
@@ -245,13 +245,16 @@ struct SettingsView: View {
             Heading("Simulators")
             if hall.state.list.isEmpty { Text("None yet. Add one below.").foregroundStyle(.secondary) }
             ForEach(hall.state.list) { listed(simulator: $0) }
-            Divider()
-            Heading("Also on this Mac")
-            if hall.notOnList.isEmpty { Text("Nothing else. New simulators are made in Xcode.").foregroundStyle(.secondary) }
-            ForEach(hall.notOnList) { simulator in
-                HStack {
-                    label(simulator.name, simulator.system)
-                    Button("Add") { attempt { try hall.add(simulator.id) } }.accessibilityLabel("Add \(simulator.name), \(simulator.system)")
+            // While something is wrong, the line at the top says what. Nothing could be added then.
+            if hall.problem == nil {
+                Divider()
+                Heading("Also on this Mac")
+                if hall.notOnList.isEmpty { Text(hall.noOthersText).foregroundStyle(.secondary) }
+                ForEach(hall.notOnList) { simulator in
+                    HStack {
+                        label(simulator.name, simulator.system)
+                        Button("Add") { attempt { try hall.add(simulator.id) } }.accessibilityLabel("Add \(simulator.name), \(simulator.system)")
+                    }
                 }
             }
             Divider()
@@ -283,7 +286,7 @@ struct SettingsView: View {
         let busy = hall.whyBusy(simulator.id)
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                label(simulator.name, hall.simulator(simulator.id)?.system ?? "iOS version not found")
+                label(simulator.name, hall.simulator(simulator.id)?.system ?? Hall.missingText)
                 Menu(simulator.ciProject.map { "CI for \($0)" } ?? "Any agent") {
                     Button("Any agent") { attempt { try hall.keep(simulator.id, forCIOf: nil) } }
                     ForEach(hall.projects, id: \.self) { name in

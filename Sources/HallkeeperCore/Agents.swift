@@ -24,7 +24,7 @@ extension Hall {
             if let project = simulator.ciProject, agent.role != .ci || !Self.same(project, agent.project) {
                 throw HallError("\(simulator.name) is kept for \(project)’s CI, so you can never get it. \(others(than: agent))")
             }
-            if problem == nil && hasRead && self.simulator(simulator.id) == nil { throw HallError("\(simulator.name) can’t run, because its iOS version is no longer in Xcode.") }
+            if problem == nil && hasRead && self.simulator(simulator.id) == nil { throw HallError("\(simulator.name) isn’t on this Mac right now, so nobody can use it.") }
             guard !ids.contains(simulator.id) else { throw HallError("You named \(simulator.name) twice.") }
             ids.append(simulator.id)
         }
@@ -80,7 +80,7 @@ extension Hall {
             case .outside: return "\(name) is outside the line: it was started some other way, and has to be shut down first"
             case .free, .freeForCI:
                 if state.leaving.contains(id) || starting.contains(id) || stopping.contains(id) { return "\(name) is still shutting down" }
-                if simulator(id) == nil { return "\(name) can’t be found in Xcode right now" }
+                if simulator(id) == nil { return "\(name) isn’t on this Mac right now" }
             }
         }
         // One whose builds are still being stopped isn't quite over.
