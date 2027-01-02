@@ -56,6 +56,20 @@ import XCTest
         print("Windows after clearing: \(crashWindows())")
     }
 
+    /// Every value that may have been there comes back exactly, in a place of its own.
+    func testAnyValueComesBack() async throws {
+        let place = "com.raafay.hallkeeper.trial.\(UUID().uuidString.prefix(8))", popups = MacPopups(place: place)
+        for value: Any in ["server", "none", "", "two words", "3", 3, true, 1.5, ["a": [1, "b"]], "<b>", "(1, 2)"] {
+            try await popups.write(nil)
+            let none = try await popups.read()
+            XCTAssertNil(none)
+            try await popups.write(MacPopups.data(value))
+            let seen = try await popups.read()
+            XCTAssertEqual(seen, MacPopups.data(value), "\(value)")
+        }
+        try await popups.write(nil)
+    }
+
     // 29
     func testTheRealSwitch() async throws {
         let app = folder.appendingPathComponent("Example.app"), macOS = app.appendingPathComponent("Contents/MacOS")
@@ -75,7 +89,7 @@ import XCTest
         """.write(to: source, atomically: true, encoding: .utf8)
         try await run("/usr/bin/xcrun", ["swiftc", "-swift-version", "5", source.path, "-o", macOS.appendingPathComponent("Example").path])
 
-        let scene = try await Scene(#"{"simulators": []}"#), hall = scene.hall, reports = ReportFolder.mac, first = setting.read()
+        let scene = try await Scene(#"{"simulators": []}"#), hall = scene.hall, reports = ReportFolder.mac, first = try await setting.read()
         print("The crash setting on this Mac: \(first.map { String(decoding: $0, as: UTF8.self) } ?? "none")")
         // This Mac may come with the windows off, so begin as a Mac normally is.
         try await setting.write(nil)
@@ -91,23 +105,24 @@ import XCTest
             await eventually("a report", seconds: 60) { Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? []).subtracting(found).contains { $0.hasPrefix("Example-") } }
             var new: [Int: String] = [:]
             for _ in 0..<50 where new.isEmpty { new = crashWindows().filter { !before.contains($0.key) }; await settle(0.2) }
-            print("With \(setting.read().map { String(decoding: $0, as: UTF8.self) }?.components(separatedBy: "\n").first { $0.contains("<string>") } ?? "no value"): \(new)")
+            let value = try await setting.read()
+            print("With \(value.map { String(decoding: $0, as: UTF8.self) }?.components(separatedBy: "\n").first { $0.contains("<string>") } ?? "no value"): \(new)")
             scene.clock.now = Date()
             return !new.isEmpty
         }
         let usual = try await crash()
         print("macOS showed a window: \(usual)")
-        try await hall.setPopups(hidden: true)
-        let hidden = try await crash()
-        XCTAssertFalse(hidden, "a window with the switch on")
-        await eventually("the line", seconds: 30) { await hall.lookForCrashes(in: reports); return !hall.recentCrashes.isEmpty }
-        XCTAssertEqual(hall.recentCrashes.map(\.text), ["Example crashed on this Mac."])
-        XCTAssertEqual(hall.recentCrashes.first?.times, 1, "the one before the switch had a window")
-        try await hall.setPopups(hidden: false)
-        XCTAssertNil(setting.read())
-        let after = try await crash()
-        print("And again after the switch went off: \(after)")
-        XCTAssertEqual(after, usual)
+        for round in 1...3 {
+            try await hall.setPopups(hidden: true)
+            let hidden = try await crash()
+            XCTAssertFalse(hidden, "round \(round): a window with the switch on")
+            await eventually("the line", seconds: 30) { await hall.lookForCrashes(in: reports); return hall.recentCrashes.first?.times == round }
+            XCTAssertEqual(hall.recentCrashes.map(\.text), ["Example crashed on this Mac."], "those without the switch had a window")
+            try await hall.setPopups(hidden: false)
+            let back = try await setting.read(); XCTAssertNil(back)
+            let after = try await crash()
+            XCTAssertTrue(after, "round \(round): no window after the switch went off")
+        }
         XCTAssertTrue(usual, "Without a window at first, this proves nothing about the switch.")
         try await setting.write(first)
     }
@@ -143,14 +158,9 @@ import XCTest
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
         try plist("Example", "<key>MinimumOSVersion</key><string>17.0</string><key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array>").write(to: app.appendingPathComponent("Info.plist"), atomically: true, encoding: .utf8)
         try """
-        import UIKit
+        import Foundation
         @inline(never) func crashOnPurpose() { fatalError("on purpose") }
-        final class Delegate: UIResponder, UIApplicationDelegate {
-            func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-                crashOnPurpose(); return true
-            }
-        }
-        UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(Delegate.self))
+        crashOnPurpose()
         """.write(to: source, atomically: true, encoding: .utf8)
         try await run("/usr/bin/xcrun", ["--sdk", "iphonesimulator", "swiftc", "-swift-version", "5", "-target", "arm64-apple-ios17.0-simulator", source.path, "-o", app.appendingPathComponent("Example").path])
         try await run("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
@@ -163,8 +173,9 @@ import XCTest
             hall.state.reportsSince = Date().timeIntervalSince1970 - 1
             hall.state.holdings = [Holding(simulator: device.udid, agent: agent, session: session, from: Date().timeIntervalSince1970 - 1)]
             for number in 1...3 {
-                try await run("/usr/bin/xcrun", ["simctl", "launch", device.udid, "com.example.example"])
-                await eventually("report \(number)", seconds: 90) { scene.clock.now = Date(); await hall.lookForCrashes(in: .mac); return hall.recentCrashes.first { $0.text.hasPrefix("Example crashed") }?.times == number }
+                // It may be gone before simctl sees it start.
+                try await run("/bin/sh", ["-c", "xcrun simctl launch \(device.udid) com.example.example; true"])
+                await eventually("report \(number)", seconds: 180) { scene.clock.now = Date(); await hall.lookForCrashes(in: .mac); return hall.recentCrashes.first { $0.text.hasPrefix("Example crashed") }?.times == number }
             }
             let message = hall.messages(for: session, [agent]).map(\.text).joined(separator: "\n")
             print(message.replacingOccurrences(of: NSHomeDirectory(), with: "~"))

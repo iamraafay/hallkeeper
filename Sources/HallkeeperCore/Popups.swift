@@ -3,7 +3,7 @@ import Foundation
 /// macOS's setting for the window it shows when an app crashes. It covers every app of this user.
 public protocol PopupSetting: AnyObject, Sendable {
     /// The value as it is, or nil when there is none, which is how a Mac comes.
-    func read() -> Data?
+    func read() async throws -> Data?
     /// Puts a value there, or takes it away, and makes macOS use it from now on.
     func write(_ value: Data?) async throws
 }
@@ -16,32 +16,46 @@ public struct HiddenPopups: Equatable, Sendable, Codable {
     var since: TimeInterval
 }
 
-public final class MacPopups: PopupSetting, @unchecked Sendable {
-    public init() {}
-    private let key = "DialogType" as CFString, place = "com.apple.CrashReporter" as CFString
+/// Uses macOS's own `defaults`. A change from inside an app reaches the rest of macOS a little later,
+/// so the crash reporter often started again with the old value. With `defaults` it never did.
+public final class MacPopups: PopupSetting, Sendable {
+    private let place: String
+    /// `place` is another one only in tests.
+    public init(place: String = "com.apple.CrashReporter") { self.place = place }
+    private static let key = "DialogType"
 
     /// What stops the windows. Reports are still written.
     public static let hidden = data("none")
     public static func data(_ value: Any) -> Data? { try? PropertyListSerialization.data(fromPropertyList: value, format: .xml, options: 0) }
 
-    public func read() -> Data? {
-        CFPreferencesSynchronize(place, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        return CFPreferencesCopyValue(key, place, kCFPreferencesCurrentUser, kCFPreferencesAnyHost).flatMap { Self.data($0) }
+    /// Fails rather than guess that there is no value, because then the real one would be lost.
+    public func read() async throws -> Data? {
+        let (status, output) = try await Self.run("/usr/bin/defaults", ["export", place, "-"])
+        guard status == 0, let all = try? PropertyListSerialization.propertyList(from: output, format: nil) as? [String: Any] else { throw HallError("macOS’s crash setting couldn’t be read.") }
+        guard let value = all[Self.key] else { return nil }
+        guard let data = Self.data(value) else { throw HallError("macOS’s crash setting couldn’t be read.") }
+        return data
     }
     public func write(_ value: Data?) async throws {
-        let new = try value.map { try PropertyListSerialization.propertyList(from: $0, format: nil) }
-        CFPreferencesSetValue(key, new as CFPropertyList?, place, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
-        guard CFPreferencesSynchronize(place, kCFPreferencesCurrentUser, kCFPreferencesAnyHost), read() == value else { throw HallError("macOS didn’t take the change.") }
+        if let value { _ = try await Self.run("/usr/bin/defaults", ["write", place, Self.key, String(decoding: value, as: UTF8.self)]) }
+        else if try await read() != nil { _ = try await Self.run("/usr/bin/defaults", ["delete", place, Self.key]) }
+        guard try await read() == value else { throw HallError("macOS didn’t take the change.") }
         // The crash reporter reads it only when it starts. This needs no password and touches nothing else.
-        let restart = Process()
-        restart.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        restart.arguments = ["kickstart", "-k", "gui/\(getuid())/com.apple.ReportCrash"]
-        restart.standardOutput = FileHandle.nullDevice; restart.standardError = FileHandle.nullDevice
-        let status: Int32 = try await withCheckedThrowingContinuation { next in
-            restart.terminationHandler = { next.resume(returning: $0.terminationStatus) }
-            do { try restart.run() } catch { restart.terminationHandler = nil; next.resume(throwing: error) }
+        guard try await Self.run("/bin/launchctl", ["kickstart", "-k", "gui/\(getuid())/com.apple.ReportCrash"]).status == 0 else { throw LateChange() }
+    }
+
+    private static func run(_ tool: String, _ words: [String]) async throws -> (status: Int32, output: Data) {
+        try await withCheckedThrowingContinuation { next in
+            DispatchQueue.global().async {
+                let process = Process(), pipe = Pipe()
+                process.executableURL = URL(fileURLWithPath: tool); process.arguments = words
+                process.standardInput = FileHandle.nullDevice; process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+                do { try process.run() } catch { return next.resume(throwing: error) }
+                let output = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                next.resume(returning: (process.terminationStatus, output))
+            }
         }
-        guard status == 0 else { throw LateChange() }
     }
 }
 /// The value is right, and macOS uses it from the next login.
@@ -85,7 +99,7 @@ extension Hall {
 
     private func hidePopups() async throws {
         guard let popups else { throw HallError("This can’t be changed here.") }
-        let now = popups.read()
+        let now = try await popups.read()
         // Still hidden from last time, such as after a crash of this app. What is remembered then is right.
         if state.popups != nil && now == MacPopups.hidden { return }
         state.popups = HiddenPopups(before: now, since: clock.now.timeIntervalSince1970)
@@ -101,7 +115,7 @@ extension Hall {
     private func bringPopupsBack() async throws {
         guard let hidden = state.popups, let popups else { return }
         // Somebody may have chosen something else meanwhile, and that stays.
-        if popups.read() == MacPopups.hidden { do { try await popups.write(hidden.before) } catch let late as LateChange { notice = late.localizedDescription } }
+        if try await popups.read() == MacPopups.hidden { do { try await popups.write(hidden.before) } catch let late as LateChange { notice = late.localizedDescription } }
         state.popups = nil
         save()
         if !state.hidesPopups && hidden.before == MacPopups.hidden { notice = "Crash pop-ups were already off before Hallkeeper turned them off, so they stay off." }
