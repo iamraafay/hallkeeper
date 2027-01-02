@@ -227,7 +227,7 @@ import XCTest
         bar.windows.show(scene.id("A"))
         await eventually("picture") { model("A")?.hasPicture == true }
         await press("Rotate", in: live("A"))
-        await settle(0.5)
+        await eventually("turned") { model("A")?.view.map { $0.pictureFrame.width > $0.pictureFrame.height } == true }
         let view = try XCTUnwrap(model("A")?.view), frame = view.pictureFrame
         XCTAssertGreaterThan(frame.width, frame.height)
         // Top left of the turned picture is the top right of the upright screen.
