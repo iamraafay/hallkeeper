@@ -356,9 +356,18 @@ import XCTest
             await eventually("over") { hall.state.ending.isEmpty }
             XCTAssertEqual(scene.processes.stopped, [build(11)], why)
             XCTAssertEqual(hall.notice, "Hallkeeper left an Xcode build running after QA, Example’s turn, because it couldn’t be sure whose it is or couldn’t stop it. Process 12.", why)
-            XCTAssertEqual(said(hall, 1).last, "An Xcode build may still be running after your turn: process 12. Hallkeeper couldn’t be sure whose it is, or couldn’t stop it. If you started it, stop it yourself.", why)
+            XCTAssertEqual(said(hall, 1).last, "An Xcode build may still be running after your turn: process 12. Hallkeeper couldn’t be sure whose it is, or couldn’t stop it. Check first whether it is yours, and stop it only then.", why)
             XCTAssertFalse(said(hall, 1).contains { $0.contains("builds were stopped") }, why)
         }
+    }
+
+    func testSeveralBuildsNobodyCanBeSureOf() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try hall.ask(agent(.builder), for: [], session: session(1))
+        scene.processes.strays = [build(12), build(13)]
+        hall.finish(hall.state.turns[0], result: nil)
+        await eventually("over") { hall.state.ending.isEmpty }
+        XCTAssertEqual(said(hall, 1), ["2 Xcode builds may still be running after your turn: process 12 and 13. Hallkeeper couldn’t be sure whose they are, or couldn’t stop them. Check first which of them are yours, and stop only those."])
     }
 
     /// Such as "xcodebuild a; xcodebuild b".

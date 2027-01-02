@@ -298,7 +298,7 @@ extension Hall {
             log("left running", text, agent: turn.agent)
             notice = text
             let one = left.count == 1
-            tell(turn.agent, session, "\(one ? "An Xcode build" : "\(left.count) Xcode builds") may still be running after your turn: process \(numbers). Hallkeeper couldn’t be sure whose \(one ? "it is" : "they are"), or couldn’t stop \(one ? "it" : "them"). If you started \(one ? "it, stop it" : "them, stop them") yourself.")
+            tell(turn.agent, session, "\(one ? "An Xcode build" : "\(left.count) Xcode builds") may still be running after your turn: process \(numbers). Hallkeeper couldn’t be sure whose \(one ? "it is" : "they are"), or couldn’t stop \(one ? "it" : "them"). \(one ? "Check first whether it is yours, and stop it only then." : "Check first which of them are yours, and stop only those.")")
         }
         changed()
         // Whoever stopped the builds, its simulators can go now.
