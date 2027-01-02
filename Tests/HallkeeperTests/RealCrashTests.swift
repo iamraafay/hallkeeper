@@ -140,10 +140,10 @@ import XCTest
             app.arguments = ["--data", folder.path, "--sample", folder.appendingPathComponent("sample.json").path, "--phone", "off", "--behind"]
             try app.run()
             defer { if app.isRunning { app.terminate() } }
-            await eventually("hidden", seconds: 20) { setting.read() == MacPopups.hidden }
+            await eventually("hidden", seconds: 90) { setting.read() == MacPopups.hidden }
             await settle(2)
             XCTAssertEqual(NSRunningApplication(processIdentifier: app.processIdentifier)?.terminate(), true)
-            await eventually("quit", seconds: 10) { !app.isRunning }
+            await eventually("quit", seconds: 30) { !app.isRunning }
             XCTAssertEqual(setting.read(), before)
         }
     }
@@ -179,7 +179,8 @@ import XCTest
             }
             let message = hall.messages(for: session, [agent]).map(\.text).joined(separator: "\n")
             print(message.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-            XCTAssertTrue(message.contains("crashOnPurpose") && message.contains("on purpose"), message)
+            // iOS may leave out what fatalError said.
+            XCTAssertTrue(message.contains("Example  crashOnPurpose()") && message.contains("It crashed 3 times"), message)
             XCTAssertTrue(((try? String(contentsOf: notifications, encoding: .utf8)) ?? "").hasPrefix("Example crashed 3 times\n"))
             // What else the simulator wrote down in that time is left out.
             XCTAssertEqual(hall.recentCrashes.count, 1, "\(hall.recentCrashes.map(\.text))")

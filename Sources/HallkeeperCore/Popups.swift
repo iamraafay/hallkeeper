@@ -21,7 +21,8 @@ public struct HiddenPopups: Equatable, Sendable, Codable {
 public final class MacPopups: PopupSetting, Sendable {
     private let place: String
     /// `place` is another one only in tests.
-    public init(place: String = "com.apple.CrashReporter") { self.place = place }
+    public init(place: String = MacPopups.real) { self.place = place }
+    public static let real = "com.apple.CrashReporter"
     private static let key = "DialogType"
 
     /// What stops the windows. Reports are still written.
@@ -40,6 +41,7 @@ public final class MacPopups: PopupSetting, Sendable {
         if let value { _ = try await Self.run("/usr/bin/defaults", ["write", place, Self.key, String(decoding: value, as: UTF8.self)]) }
         else if try await read() != nil { _ = try await Self.run("/usr/bin/defaults", ["delete", place, Self.key]) }
         guard try await read() == value else { throw HallError("macOS didn’t take the change.") }
+        guard place == Self.real else { return }
         // The crash reporter reads it only when it starts. This needs no password and touches nothing else.
         guard try await Self.run("/bin/launchctl", ["kickstart", "-k", "gui/\(getuid())/com.apple.ReportCrash"]).status == 0 else { throw LateChange() }
     }
