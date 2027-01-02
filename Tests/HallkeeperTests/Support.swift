@@ -34,6 +34,7 @@ final class FakeClock: HallClock, @unchecked Sendable {
 
     init(_ json: String = Scene.standard) async throws {
         host.delay = .zero
+        OnScreen.forbid()
         hall = try Hall(host: host, clock: clock, storage: Storage(folder: folder))
         try load(json)
         await hall.refresh()
