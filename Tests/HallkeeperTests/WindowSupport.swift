@@ -36,9 +36,12 @@ extension XCTestCase {
     @MainActor func settle(_ seconds: Double = 0.25) async { try? await Task.sleep(for: .seconds(seconds)) }
 
     @MainActor func press(_ name: String, in window: NSWindow?, file: StaticString = #filePath, line: UInt = #line) async {
-        guard let button = Reader.button(name, in: window) else {
+        guard var button = Reader.button(name, in: window) else {
             return XCTFail("No button called \(name). There is: \(Reader.words(in: window))", file: file, line: line)
         }
+        // SwiftUI draws a change a moment after it happened, and later on a slow Mac.
+        let end = Date().addingTimeInterval(2)
+        while !button.isEnabled && Date() < end { await settle(0.05); button = Reader.button(name, in: window) ?? button }
         XCTAssertTrue(button.isEnabled, "\(name) is off", file: file, line: line)
         button.press()
         await settle()

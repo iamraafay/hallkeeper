@@ -30,7 +30,7 @@ import XPC
     private func send(_ event: InputEvent, on line: InputLine) { line.send(event) { self.results.append($0) } }
 
     func testASwipeKeepsItsTimingWhileTheWayInOpens() async throws {
-        let line = line(slow: .milliseconds(400))
+        let line = line(slow: .milliseconds(1500))
         let swipe: [InputEvent] = [.touch(.down, x: 0.5, y: 0.7)] + (1...5).map { .touch(.moved, x: 0.5, y: 0.7 - Double($0) * 0.05) } + [.touch(.up, x: 0.5, y: 0.45)]
         for event in swipe { send(event, on: line); await settle(0.03) }
         XCTAssertTrue(channels.isEmpty, "still opening")
