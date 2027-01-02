@@ -75,7 +75,11 @@ extension Hall {
     }
     /// When the app quits, so macOS's own windows come back while nobody shows a line instead. The switch stays as it is.
     public func leavePopups() async {
+        // A change that is under way first gets to its end, so it can't come after this.
+        while isChangingPopups { try? await Task.sleep(for: .milliseconds(50)) }
         guard state.popups != nil else { return }
+        isChangingPopups = true
+        defer { isChangingPopups = false }
         try? await bringPopupsBack()
     }
 

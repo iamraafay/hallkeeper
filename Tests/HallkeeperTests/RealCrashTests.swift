@@ -99,6 +99,26 @@ import XCTest
     }
     private var reportsPath: String { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/DiagnosticReports").path }
 
+    /// The app itself, with a file instead of macOS's setting: quitting it puts the setting back, and opening it hides the windows again.
+    func testQuittingTheApp() async throws {
+        let setting = SamplePopups(file: folder.appendingPathComponent("crash-setting.plist")), before = MacPopups.data("developer")
+        try await setting.write(before)
+        try #"{"hidesPopups": true}"#.write(to: folder.appendingPathComponent("state.json"), atomically: true, encoding: .utf8)
+        try #"{"simulators": []}"#.write(to: folder.appendingPathComponent("sample.json"), atomically: true, encoding: .utf8)
+        for _ in 0..<2 {
+            let app = Process()
+            app.executableURL = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("Hallkeeper")
+            app.arguments = ["--data", folder.path, "--sample", folder.appendingPathComponent("sample.json").path, "--phone", "off", "--behind"]
+            try app.run()
+            defer { if app.isRunning { app.terminate() } }
+            await eventually("hidden", seconds: 20) { setting.read() == MacPopups.hidden }
+            await settle(2)
+            XCTAssertEqual(NSRunningApplication(processIdentifier: app.processIdentifier)?.terminate(), true)
+            await eventually("quit", seconds: 10) { !app.isRunning }
+            XCTAssertEqual(setting.read(), before)
+        }
+    }
+
     // 30
     func testARealCrashInASimulator() async throws {
         struct Devices: Decodable { struct Device: Decodable { var udid: String, name: String, state: String, isAvailable: Bool? }; var devices: [String: [Device]] }

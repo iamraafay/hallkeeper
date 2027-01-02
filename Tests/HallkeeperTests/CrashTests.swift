@@ -360,6 +360,14 @@ struct Report {
         try await again.setPopups(hidden: false)
         XCTAssertEqual(popups.read(), MacPopups.data("developer"))
     }
+    func testQuittingRightAfterTurningItOn() async throws {
+        let (scene, hall, popups) = try await made(); defer { withExtendedLifetime(scene) {} }
+        popups.delay = .milliseconds(200)
+        let change = Task { try? await hall.setPopups(hidden: true) }
+        await eventually("under way") { hall.isChangingPopups }
+        await hall.leavePopups(); await change.value
+        XCTAssertNil(popups.read()); XCTAssertNil(hall.state.popups); XCTAssertTrue(hall.hidesPopups)
+    }
     func testWhenSomebodyElseChangesIt() async throws {
         let (scene, hall, popups) = try await made(); defer { withExtendedLifetime(scene) {} }
         try await hall.setPopups(hidden: true)

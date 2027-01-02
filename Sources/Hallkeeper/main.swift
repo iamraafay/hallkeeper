@@ -87,7 +87,7 @@ import HallkeeperUI
 
     /// Puts macOS's crash setting back first, if it was changed. Quitting never waits long for it.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
-        guard let hall, hall.state.popups != nil else { return .terminateNow }
+        guard let hall, hall.state.popups != nil || hall.isChangingPopups else { return .terminateNow }
         var isAnswered = false
         let answer = { if !isAnswered { isAnswered = true; app.reply(toApplicationShouldTerminate: true) } }
         Task { @MainActor in await hall.leavePopups(); answer() }
