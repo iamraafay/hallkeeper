@@ -13,6 +13,8 @@ public struct TestOptions {
     public var screenshots: URL?
     public var only: Set<String>?
     public var behind = false
+    /// Made-up crash reports. A test build never reads the Mac's own.
+    public var reports: URL?
     /// Instead of this Mac's Tailscale: only this Mac itself, or Tailscale that is off or missing.
     public var phone: Tailscale?
     public var link: URL?
@@ -28,6 +30,7 @@ public struct TestOptions {
         screenshots = value("--screenshots").map { URL(fileURLWithPath: $0) }
         phone = ["here": .on(address: "127.0.0.1", interface: "lo0"), "off": .off, "missing": .missing][value("--phone") ?? ""]
         link = value("--pairing-link").map { URL(fileURLWithPath: $0) }
+        reports = value("--reports").map { URL(fileURLWithPath: $0) }
         behind = arguments.contains("--behind")
         only = value("--only").map { Set($0.uppercased().split(separator: ",").map(String.init)) }
     }
@@ -54,6 +57,36 @@ public final class TestClock: HallClock, @unchecked Sendable {
     }
     public var awake: TimeInterval { mac.awake + (setting.advance ?? 0) }
     public var bootID: String { mac.bootID + (setting.restart ?? "") }
+}
+
+/// Instead of macOS's own crash setting: a file with its value. A test build never touches the real one.
+public final class SamplePopups: PopupSetting, @unchecked Sendable {
+    private let file: URL
+    /// Why it can't be changed, if it should fail.
+    public var fails: String?
+    /// How long a change takes.
+    public var delay = Duration.zero
+    /// The value is taken, but macOS doesn't notice.
+    public var isLate = false
+    public private(set) var writes = 0
+    public init(file: URL) { self.file = file }
+    public func read() -> Data? { try? Data(contentsOf: file) }
+    public func write(_ value: Data?) async throws {
+        if let fails { throw HallError(fails) }
+        writes += 1
+        try await Task.sleep(for: delay)
+        if let value { try value.write(to: file) } else if read() != nil { try FileManager.default.removeItem(at: file) }
+        if isLate { throw LateChange() }
+    }
+}
+/// Writes down each notification instead of showing it.
+@MainActor public final class SampleNotifications: Notifier {
+    private let file: URL
+    public init(file: URL) { self.file = file }
+    public func notify(_ title: String, _ text: String) {
+        let old = (try? Data(contentsOf: file)) ?? Data()
+        try? (old + Data("\(title)\n\(text)\n".utf8)).write(to: file)
+    }
 }
 
 /// Made-up simulators, turns and places in line, from a file. It is read again whenever it changes.

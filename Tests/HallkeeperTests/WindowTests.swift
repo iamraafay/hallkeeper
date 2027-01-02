@@ -244,6 +244,51 @@ import XCTest
         picture(panel, "panel-history-light")
     }
 
+    func testCrashes() async throws {
+        try await open()
+        let popups = SamplePopups(file: scene.folder.appendingPathComponent("setting.plist"))
+        scene.hall.popups = popups
+        await openPanel()
+        XCTAssertFalse(Reader.words(in: panel).contains("Crashes"), "nothing to say")
+        for name in ["Notes", "Notes", "Sketches"] {
+            scene.hall.crashed(CrashReport(app: name, time: scene.clock.now, simulator: scene.id("D"), place: name, text: "The report"))
+        }
+        await settle(0.5)
+        var words = Reader.words(in: panel)
+        XCTAssertTrue(words.contains { $0.contains("Notes crashed in D during QA, Example’s turn. 2 times at the same place.") }, "\(words)")
+        XCTAssertTrue(words.contains { $0.contains("Sketches crashed in D during QA, Example’s turn.") }, "\(words)")
+        XCTAssertFalse(words.contains { $0.contains("The report") })
+        picture(panel, "panel-crashes-light")
+        await press("Clear crashes", in: panel)
+        XCTAssertFalse(Reader.words(in: panel).contains { $0.contains("crashed in") })
+        bar.panel.section = .history
+        await settle(0.5)
+        XCTAssertEqual(Reader.words(in: panel).filter { $0.contains("crashed in D") }.count, 3, "all of them")
+
+        bar.panel.section = .settings
+        await settle(0.5)
+        func toggle() -> Element? { Reader.all(in: panel).first { ["AXCheckBox", "AXSwitch"].contains($0.role) && $0.label.contains("crash pop-ups for every app on this Mac") } }
+        words = Reader.words(in: panel)
+        XCTAssertTrue(words.contains { $0.contains("macOS has one setting for all apps") }, "\(words)")
+        XCTAssertNotNil(toggle()); XCTAssertNil(popups.read())
+        toggle()?.press()
+        await eventually("on") { popups.read() == MacPopups.hidden && scene.hall.hidesPopups && !scene.hall.isChangingPopups }
+        await settle(0.5)
+        picture(panel, "panel-crash-switch-light")
+        popups.fails = "macOS said no."
+        toggle()?.press()
+        await settle(0.7)
+        words = Reader.words(in: panel)
+        XCTAssertTrue(words.contains { $0.contains("Crash pop-ups are still off. macOS said no. You can try again.") }, "\(words)")
+        XCTAssertTrue(scene.hall.hidesPopups)
+        picture(panel, "panel-crash-switch-refused-light")
+        popups.fails = nil
+        toggle()?.press()
+        await eventually("off") { popups.read() == nil && !scene.hall.hidesPopups }
+        await settle(0.5)
+        XCTAssertFalse(Reader.words(in: panel).contains { $0.contains("still off") })
+    }
+
     func testMovingToTheFront() async throws {
         try await open()
         await openPanel()

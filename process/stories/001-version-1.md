@@ -97,14 +97,14 @@ Raafay opens the page on an iPhone and sees two simulators live, labelled “QA,
 
 ### Crashes
 
-29. **No pop-ups.** With the switch on, a crash doesn’t put a window on the Mac’s screen. Turning it off brings macOS’s normal behavior back.
-30. **The right agent gets the report.** When something crashes in an agent’s simulator, the menu shows one line, and that agent gets the report the next time it uses the command, even if its turn has ended. With the switch on, a crash of any other app, or in Raafay’s own simulator, shows one line and goes to no agent.
-31. **Raafay hears only about repeats.** When the same app crashes at the same place in its code three times in one story, Raafay gets one notification, and no more for that crash.
+29. **No pop-ups.** With the switch on, a crash doesn’t put a window on the Mac’s screen. Turning it off brings macOS’s normal behavior back. It is off until Raafay turns it on. When Raafay quits Hallkeeper, macOS’s own windows are back, and the switch works again when it opens. If Hallkeeper is stopped some other way, they stay hidden until it opens again. (Made clear on 2027-01-02. Raafay confirms it when reviewing step 5.)
+30. **The right agent gets the report.** When an app crashes in an agent’s simulator, the menu shows one line, and that agent gets the report the next time it uses the command, even if its turn has ended. With the switch on, a crash of any other app, or in Raafay’s own simulator, shows one line and goes to no agent. Background programs of iOS and macOS are left out, because they stop many times a day without harm. Tests and Apple’s own apps, such as Safari, count. A report nobody collects is deleted after 7 days. (Made clear on 2027-01-02. Raafay confirms it when reviewing step 5.)
+31. **Raafay hears only about repeats.** When the same app crashes at the same place in its code three times in one story, Raafay gets one notification, and no more for that crash. The same place means the same function.
 
 ### The record
 
 32. **Every event is kept.** Who asked, waited, moved to the front, started, finished, was stopped, was reset or crashed, who added or removed a simulator, when Raafay changed who one is kept for, when Raafay started, took over or finished with one, and when a phone was paired or removed. Each has its time and, where they apply, its project, role, story, simulators and “passed” or “failed”.
-33. **It stays on the Mac.** It holds no code, conversations or screenshots. For a crash it keeps only the one-line summary.
+33. **It stays on the Mac.** It holds no code, conversations or screenshots. For a crash it keeps only the one-line summary. The report itself waits outside the record until the agent has read it, for 7 days at most.
 34. **Restarts.** While the app is closed, turns keep their simulators, time keeps counting and no new turn begins. The agents’ command says the app is closed. Reopening it loses no turn, no place in line and no simulator of Raafay’s, and ends anything that ran out of time. Restarting the Mac clears all turns and places, tells those agents, and keeps the record.
 35. **History.** Raafay can read the record in the menu, newest first.
 

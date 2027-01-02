@@ -117,6 +117,50 @@ import XCTest
     }
 
     /// Turning makes the window wider, and the question opens on it. Try both in each corner.
+    /// A window that isn't shown doesn't draw the knob sliding, so only the real panel can say how the switch looks.
+    func testTheCrashSwitchLooksTheWayItIs() async throws {
+        try await open()
+        let popups = SamplePopups(file: scene.folder.appendingPathComponent("setting.plist"))
+        scene.hall.popups = popups
+        await openPanel()
+        bar.panel.section = .settings
+        await settle(0.7)
+        func switches(_ view: NSView) -> [NSSwitch] { (view as? NSSwitch).map { [$0] } ?? view.subviews.flatMap(switches) }
+        let window = try XCTUnwrap(bar.panelWindow), all = switches(try XCTUnwrap(window.contentView))
+        let one = try XCTUnwrap(all.min { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }, "no switch")
+        one.scrollToVisible(one.bounds.insetBy(dx: 0, dy: -40))
+        await settle(0.5)
+        /// Where the white knob is in the picture of the window.
+        func looksOn() -> Bool? {
+            guard let image = capture(window) else { return nil }
+            let bitmap = NSBitmapImageRep(cgImage: image), place = one.convert(one.bounds, to: nil)
+            // The picture may have the shadow around it, the same on the left and right.
+            let scale = window.backingScaleFactor, x = (CGFloat(image.width) - window.frame.width * scale) / 2, y = (CGFloat(image.height) - window.frame.height * scale) / 2
+            func light(_ part: CGFloat) -> CGFloat {
+                let at = CGPoint(x: x + (place.minX + place.width * part) * scale, y: y + (window.frame.height - place.midY) * scale)
+                return bitmap.colorAt(x: Int(at.x), y: Int(at.y))?.usingColorSpace(.sRGB).map { min($0.redComponent, $0.greenComponent, $0.blueComponent) } ?? -1
+            }
+            let left = light(0.25), right = light(0.75)
+            print("The switch is \(one.state.rawValue), left \(left), right \(right)")
+            return abs(left - right) < 0.02 ? nil : right > left
+        }
+        await eventually("off at first") { looksOn() == false }
+        func toggle() -> Element? { Reader.all(in: window).first { $0.role == "AXCheckBox" && $0.label.contains("crash pop-ups") } }
+        for round in 1...2 {
+            toggle()?.press()
+            await eventually("looks on, round \(round)") { looksOn() == true && one.state == .on && scene.hall.hidesPopups }
+            picture(window, "screen-crash-switch-on")
+            popups.fails = "No."
+            toggle()?.press()
+            await settle(1.5)
+            XCTAssertEqual(looksOn(), true, "macOS refused, so it is still on")
+            popups.fails = nil
+            toggle()?.press()
+            await eventually("looks off, round \(round)") { looksOn() == false && one.state == .off && !scene.hall.hidesPopups }
+            picture(window, "screen-crash-switch-off")
+        }
+    }
+
     func testLiveWindowsStayOnScreen() async throws {
         try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}, {"name": "D", "state": "running"}], "turns": [{"role": "qa", "project": "Example", "simulators": ["D"]}]}"#)
         let space = try XCTUnwrap(NSScreen.main).visibleFrame

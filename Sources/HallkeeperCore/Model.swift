@@ -111,6 +111,10 @@ public struct Message: Identifiable, Equatable, Sendable, Codable {
     public var session: Session?
     public var time: Date
     public var text: String
+    /// Only for a crash: the same for the same one, or empty.
+    public var crash: String?
+    /// How often it happened since the agent last read about it.
+    public var times: Int?
 }
 
 /// A simulator that is Raafay's.
@@ -139,6 +143,17 @@ public struct HallState: Equatable, Sendable, Codable {
     public var limits: [String: Int] = [:]
     /// The collection of simulators the list was made from. See `SimulatorHost.collection`.
     public var collection: String?
+    /// Who had which simulator lately, for crash reports.
+    public var holdings: [Holding] = []
+    /// The lines in the menu. Oldest first.
+    public var crashes: [CrashLine] = []
+    var repeats: [Repeat] = []
+    /// Crash reports up to then are done with, and so are these newer ones, by name. In seconds since 1970.
+    var reportsSince: TimeInterval?
+    var reports: [String: TimeInterval] = [:]
+    /// What Raafay last asked for. `popups` is there only while macOS's setting is really changed.
+    public var hidesPopups = false
+    public var popups: HiddenPopups?
 
     public init() {}
 
@@ -150,6 +165,9 @@ public struct HallState: Equatable, Sendable, Codable {
         holds = try part(.holds, [:]); leaving = try part(.leaving, []); bootID = try part(.bootID, "")
         ending = try part(.ending, []); messages = try part(.messages, []); limits = try part(.limits, [:])
         collection = try file.decodeIfPresent(String.self, forKey: .collection)
+        holdings = try part(.holdings, []); crashes = try part(.crashes, []); repeats = try part(.repeats, [])
+        reportsSince = try file.decodeIfPresent(TimeInterval.self, forKey: .reportsSince); reports = try part(.reports, [:])
+        hidesPopups = try part(.hidesPopups, false); popups = try file.decodeIfPresent(HiddenPopups.self, forKey: .popups)
     }
 }
 

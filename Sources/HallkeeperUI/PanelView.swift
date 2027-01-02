@@ -162,6 +162,7 @@ struct NowView: View {
                 }
                 .accessibilityElement(children: .combine)
             }
+            CrashesView(hall: hall)
             if !hall.state.waiting.isEmpty {
                 Divider()
                 Heading("Waiting")
@@ -190,6 +191,32 @@ struct NowView: View {
         case .freeForCI: "View"
         case .yours: "Open"
         case .inUse, .outside: "Watch"
+        }
+    }
+}
+
+/// The latest crashes, one quiet line each. History has all of them.
+struct CrashesView: View {
+    let hall: Hall
+    private static let most = 3
+
+    var body: some View {
+        let crashes = hall.recentCrashes
+        if !crashes.isEmpty {
+            Divider()
+            HStack {
+                Heading("Crashes")
+                Button("Clear") { hall.clearCrashes() }.controlSize(.small).accessibilityLabel("Clear crashes")
+            }
+            ForEach(crashes.prefix(Self.most)) { crash in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(crash.time.formatted(date: .omitted, time: .shortened)).font(.callout.monospacedDigit())
+                    Text(crash.text + (crash.times > 1 ? " \(crash.times) times at the same place." : "")).font(.callout)
+                        .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(.secondary).accessibilityElement(children: .combine)
+            }
+            if crashes.count > Self.most { Text("\(crashes.count - Self.most) more in History").font(.caption).foregroundStyle(.secondary) }
         }
     }
 }
@@ -229,6 +256,8 @@ struct SettingsView: View {
     let phones: Phones
     let quit: () -> Void
     @State private var problem: String?
+    /// Why the switch for crash pop-ups didn't move.
+    @State private var popupProblem: String?
     /// The simulator a new project name is being typed for.
     @State private var naming: String?
     @State private var project = ""
@@ -272,6 +301,18 @@ struct SettingsView: View {
             Text("A change also counts for turns that are running.").font(.caption).foregroundStyle(.secondary)
             Divider()
             PhonesView(phones: phones, clock: hall.clock)
+            Divider()
+            Heading("Crashes")
+            Toggle(isOn: Binding { hall.hidesPopups } set: { hidden in
+                Task { do { try await hall.setPopups(hidden: hidden); popupProblem = nil } catch { popupProblem = "Crash pop-ups are still \(hall.hidesPopups ? "off" : "on"). \(error.localizedDescription) You can try again." } }
+            }) {
+                Text("Turn off crash pop-ups for every app on this Mac").frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .disabled(hall.isChangingPopups)
+            if let popupProblem { Text(popupProblem).fixedSize(horizontal: false, vertical: true) }
+            Text("macOS has one setting for all apps, not only simulators. While this is on and Hallkeeper is open, no app’s crash opens a window. Hallkeeper shows a line under Now instead. Turning this off, or quitting Hallkeeper, puts macOS’s setting back as it was.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             HStack {
                 Text(version).font(.caption).foregroundStyle(.secondary)

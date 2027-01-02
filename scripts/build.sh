@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The release tag is this with a v in front.
-version=0.2.2
+version=0.3.0
 
 name="Hallkeeper" configuration=release id=com.raafay.hallkeeper
 case "${1:-}" in

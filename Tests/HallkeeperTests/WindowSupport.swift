@@ -13,7 +13,9 @@ import XCTest
     var isEnabled: Bool { object.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? object.value(forKey: "isAccessibilityEnabled") as? Bool ?? true : true }
     var label: String {
         ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].lazy
-            .compactMap { ask($0) as? String ?? (ask($0) as? NSAttributedString)?.string }.first { !$0.isEmpty } ?? ""
+            .compactMap { ask($0) as? String ?? (ask($0) as? NSAttributedString)?.string }.first { !$0.isEmpty }
+            // A switch is named by the text beside it.
+            ?? (ask("accessibilityTitleUIElement") as? NSObject).map { Element(object: $0).label } ?? ""
     }
     func press() { object.perform(NSSelectorFromString("accessibilityPerformPress")) }
 }

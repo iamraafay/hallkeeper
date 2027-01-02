@@ -133,6 +133,7 @@ extension Hall {
                         endsAwake: clock.awake + Double(minutes(for: request.agent.role)) * 60, session: request.session, began: processes.now)
         state.waiting.removeAll { $0.id == request.id }
         state.turns.append(turn)
+        hold(turn)
         // Taken before anything else can happen, so nobody can slip in between.
         starting.formUnion(turn.simulators)
         let names = turn.simulators.map(name(of:))
@@ -253,6 +254,8 @@ extension Hall {
         guard var over = state.turns.first(where: { $0.id == turn.id }) else { return }
         state.turns.removeAll { $0.id == turn.id }
         over.simulators.removeAll { $0 == kept }
+        // The others are the agent's until they are off.
+        if let kept { release(kept) }
         state.leaving.formUnion(over.simulators)
         if over.session != nil { state.ending.append(over) }
         changed()
@@ -322,10 +325,11 @@ extension Hall {
     // MARK: Telling agents
 
     /// Kept until the agent has read it, in this session or a later one.
-    func tell(_ agent: Agent, _ session: Session?, _ text: String) {
-        state.messages.append(Message(id: UUID().uuidString, agent: agent, session: session, time: clock.now, text: text))
-        // An agent that never comes back shouldn't fill the file.
-        let old = state.messages.filter { $0.agent.isSame(as: agent) }.dropLast(20).map(\.id)
+    func tell(_ agent: Agent, _ session: Session?, _ text: String, crash: String? = nil, times: Int? = nil) {
+        state.messages.append(Message(id: UUID().uuidString, agent: agent, session: session, time: clock.now, text: text, crash: crash, times: times))
+        // An agent that never comes back shouldn't fill the file, and many crashes shouldn't push out why its turn ended.
+        let own = state.messages.filter { $0.agent.isSame(as: agent) }
+        let old = (own.filter { $0.crash == nil }.dropLast(20) + own.filter { $0.crash != nil }.dropLast(5)).map(\.id)
         state.messages.removeAll { old.contains($0.id) }
     }
     /// After a restart of the Mac.
