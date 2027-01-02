@@ -91,6 +91,99 @@ import XCTest
         XCTAssertEqual(line(hall), ["Builder, B1", "QA, Q1", "CI, C1", "CI, C2", "CI, C3"])
     }
 
+    // 15 and 16
+    /// One agent is at work, and another has just given A back. The first in line wants it, and somebody else wants the place.
+    private func handingOver(_ scene: Scene, to first: Agent) async throws {
+        let hall = scene.hall
+        try hall.ask(agent(.builder), for: [], session: session(1)); try hall.ask(agent(.qa), for: ["A"], session: session(2))
+        await eventually("it runs") { !hall.isStarting(hall.state.turns[1]) && hall.simulator(scene.id("A"))?.state == .running }
+        try hall.ask(first, for: ["A"], session: session(3))
+        scene.host.delay = .milliseconds(300)
+        hall.finish(hall.state.turns[1], result: nil)
+    }
+    func testNobodyOvertakesWhileASimulatorIsHandedOver() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try await handingOver(scene, to: agent(.qa, "First"))
+        try hall.ask(agent(.product, "Later"), for: ["B"], session: session(4)); try hall.ask(agent(.ci, "Later"), for: [], session: session(5))
+        await hall.refresh()
+        XCTAssertEqual(running(hall), ["Builder, Example"])
+        XCTAssertEqual(hall.whyWaiting(hall.state.waiting.first { $0.agent.role == .product }!.id), "QA, First is next and begins in a moment")
+        await scene.keepsUp("the first in line") { running(hall).count == 2 }
+        XCTAssertEqual(running(hall), ["Builder, Example", "QA, First"], "also not by CI that joined only now"); XCTAssertEqual(line(hall), ["CI, Later", "Product, Later"])
+    }
+    /// With a place free for both, nobody has to wait for the other.
+    func testAFreePlaceIsStillUsedMeanwhile() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try await handingOver(scene, to: agent(.qa, "First"))
+        hall.finish(hall.state.turns[0], result: nil)
+        try hall.ask(agent(.qa, "Later"), for: [], session: session(4)); try hall.ask(agent(.product, "Later"), for: ["B"], session: session(5))
+        await eventually("the other place") { running(hall) == ["Product, Later"] }
+        XCTAssertEqual(hall.simulator(scene.id("A"))?.state, .running, "A is still on its way")
+        await scene.keepsUp("the first in line") { running(hall).count == 2 }
+        XCTAssertEqual(running(hall), ["Product, Later", "QA, First"]); XCTAssertEqual(line(hall), ["QA, Later"], "its role was held too")
+    }
+    func testTwoInLineAndOneMovedToTheFront() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try await handingOver(scene, to: agent(.qa, "First"))
+        try hall.ask(agent(.product, "Moved"), for: ["A"], session: session(4))
+        hall.moveToFront(hall.state.waiting[1].id)
+        try hall.ask(agent(.ci, "Later"), for: [], session: session(5))
+        await scene.keepsUp("the one that was moved") { running(hall).count == 2 }
+        XCTAssertEqual(running(hall), ["Builder, Example", "Product, Moved"]); XCTAssertEqual(line(hall), ["CI, Later", "QA, First"])
+    }
+    /// CI that was there before keeps its place ahead of the others.
+    func testCIThatWaitedAlreadyGoesFirst() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try hall.ask(agent(.builder), for: [], session: session(1)); try hall.ask(agent(.qa), for: ["A"], session: session(2))
+        try hall.ask(agent(.qa, "First"), for: ["A"], session: session(3)); try hall.ask(agent(.ci, "Notes"), for: [], session: session(4))
+        hall.finish(hall.state.turns[1], result: nil)
+        await scene.keepsUp("CI") { running(hall).count == 2 }
+        XCTAssertEqual(running(hall), ["Builder, Example", "CI, Notes"])
+    }
+    func testAPlaceIsntHeldForEver() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try await handingOver(scene, to: agent(.qa, "First"))
+        scene.host.delay = .seconds(1000)
+        hall.finish(hall.state.turns[0], result: nil)
+        try hall.ask(agent(.builder), for: ["B"], session: session(1))
+        await eventually("the Builder") { running(hall) == ["Builder, Example"] }
+        // This one never gets off.
+        let stuck = try await Scene(free), other = stuck.hall
+        try other.ask(agent(.builder), for: [], session: session(1)); try other.ask(agent(.qa), for: ["A"], session: session(2))
+        await eventually("it runs") { !other.isStarting(other.state.turns[1]) && other.simulator(stuck.id("A"))?.state == .running }
+        try other.ask(agent(.qa, "First"), for: ["A"], session: session(3))
+        stuck.host.delay = .seconds(1000)
+        other.finish(other.state.turns[1], result: nil)
+        try other.ask(agent(.product), for: [], session: session(4))
+        await other.refresh()
+        XCTAssertEqual(running(other), ["Builder, Example"])
+        stuck.clock.pass(minutes: 2.1)
+        await other.refresh()
+        XCTAssertEqual(running(other), ["Builder, Example", "Product, Example"])
+    }
+    /// The same while builds are still being stopped, and when a person gives one back.
+    func testAPlaceIsHeldWhileBuildsStopAndWhenAPersonIsDone() async throws {
+        let scene = try await Scene(free), hall = scene.hall, me = session(2)
+        try hall.ask(agent(.builder), for: [], session: session(1)); try hall.ask(agent(.qa), for: [], session: me)
+        scene.processes.running[me] = [build(11)]; scene.processes.slow = .milliseconds(300)
+        try hall.ask(agent(.qa, "First"), for: [], session: session(3))
+        hall.finish(hall.state.turns[1], result: nil)
+        try hall.ask(agent(.ci, "Later"), for: [], session: session(4))
+        await scene.keepsUp("the first in line") { running(hall).count == 2 }
+        XCTAssertEqual(running(hall), ["Builder, Example", "QA, First"])
+
+        let second = try await Scene(free), other = second.hall
+        try await other.start(second.id("A"))
+        try other.ask(agent(.builder), for: [], session: session(1)); try other.ask(agent(.qa, "First"), for: ["A"], session: session(2))
+        second.host.delay = .milliseconds(300)
+        let done = Task { await other.done(with: second.id("A")) }
+        try await Task.sleep(for: .milliseconds(50))
+        try other.ask(agent(.product, "Later"), for: [], session: session(3)); try other.ask(agent(.ci, "Later"), for: [], session: session(4))
+        await done.value
+        await second.keepsUp("the first in line") { running(other).count == 2 }
+        XCTAssertEqual(running(other), ["Builder, Example", "QA, First"])
+    }
+
     // 16
     func testALaterOneMayGoUnlessItTakesWhatTheEarlierWaitsFor() async throws {
         let scene = try await Scene(free), hall = scene.hall
@@ -248,6 +341,45 @@ import XCTest
         XCTAssertEqual(hall.notice, "Hallkeeper left an Xcode build running after Builder, Example’s turn, because it couldn’t be sure whose it is or couldn’t stop it. Process 12.")
     }
 
+    /// Its own shell left it behind, and nothing says whose it is. The session is still open.
+    func testABuildNobodyCanBeSureOfWhileTheSessionIsOpen() async throws {
+        for why in ["done", "time", "taken"] {
+            let scene = try await Scene(free), hall = scene.hall, me = session(1)
+            try hall.ask(agent(.qa), for: ["A"], session: me); try hall.ask(agent(.builder), for: [], session: session(2))
+            await eventually("it runs") { !hall.isStarting(hall.state.turns[0]) && hall.simulator(scene.id("A"))?.state == .running }
+            scene.processes.running = [me: [build(11)], session(2): [build(14)]]; scene.processes.strays = [build(12), build(13, 500), build(14)]
+            switch why {
+            case "done": hall.finish(hall.state.turns[0], result: nil)
+            case "time": hall.setMinutes(60, for: .builder); hall.setMinutes(5, for: .qa); scene.clock.pass(minutes: 6); await hall.refresh()
+            default: try hall.confirm(try XCTUnwrap(hall.takeOverQuestion(for: scene.id("A"))))
+            }
+            await eventually("over") { hall.state.ending.isEmpty }
+            XCTAssertEqual(scene.processes.stopped, [build(11)], why)
+            XCTAssertEqual(hall.notice, "Hallkeeper left an Xcode build running after QA, Example’s turn, because it couldn’t be sure whose it is or couldn’t stop it. Process 12.", why)
+            XCTAssertEqual(said(hall, 1).last, "An Xcode build may still be running after your turn: process 12. Hallkeeper couldn’t be sure whose it is, or couldn’t stop it. Check first whether it is yours, and stop it only then.", why)
+            XCTAssertFalse(said(hall, 1).contains { $0.contains("builds were stopped") }, why)
+        }
+    }
+
+    func testSeveralBuildsNobodyCanBeSureOf() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try hall.ask(agent(.builder), for: [], session: session(1))
+        scene.processes.strays = [build(12), build(13)]
+        hall.finish(hall.state.turns[0], result: nil)
+        await eventually("over") { hall.state.ending.isEmpty }
+        XCTAssertEqual(said(hall, 1), ["2 Xcode builds may still be running after your turn: process 12 and 13. Hallkeeper couldn’t be sure whose they are, or couldn’t stop them. Check first which of them are yours, and stop only those."])
+    }
+
+    /// Such as "xcodebuild a; xcodebuild b".
+    func testABuildThatBeginsWhenTheFirstIsStopped() async throws {
+        let scene = try await Scene(free), hall = scene.hall, me = session(1)
+        try hall.ask(agent(.builder), for: [], session: me)
+        scene.processes.running[me] = [build(11)]; scene.processes.next = [build(11): build(12, 1005)]
+        hall.finish(hall.state.turns[0], result: nil)
+        await eventually("over") { hall.state.ending.isEmpty }
+        XCTAssertEqual(scene.processes.stopped, [build(11), build(12, 1005)]); XCTAssertNil(hall.notice)
+    }
+
     func testTwoTurnsInOneSession() async throws {
         let scene = try await Scene(free), hall = scene.hall, me = session(1)
         try hall.ask(agent(.builder), for: [], session: me); try hall.ask(agent(.qa), for: ["A"], session: me)
@@ -274,7 +406,7 @@ import XCTest
         scene.clock.pass(minutes: 0.2)
         await hall.refresh()
         XCTAssertEqual(running(hall), ["Builder, Example"])
-        XCTAssertEqual(said(hall, 1), ["Your turn ended because its 15 minutes ran out. Its builds were stopped and its simulators were shut down."])
+        XCTAssertEqual(said(hall, 1), ["Your turn ended because its 15 minutes ran out. Hallkeeper is stopping its builds and shutting its simulators down."])
         XCTAssertEqual(hall.record.last?.text, "CI, Example’s turn was stopped because its 15 minutes ran out.")
         try await eventually("C is off") { try await scene.state("C") == .shutDown }
     }
@@ -292,7 +424,7 @@ import XCTest
         hall.setMinutes(15, for: .builder)
         await hall.refresh()
         XCTAssertTrue(hall.state.turns.isEmpty, "its new time is over")
-        XCTAssertEqual(said(hall, 1), ["Your turn ended because its 15 minutes ran out. Its builds were stopped."])
+        XCTAssertEqual(said(hall, 1), ["Your turn ended because its 15 minutes ran out. Hallkeeper is stopping its builds."])
     }
 
     // 20 and 21
@@ -305,7 +437,7 @@ import XCTest
         XCTAssertTrue(hall.state.turns.isEmpty && hall.state.waiting.isEmpty)
         try await eventually("A is off") { try await scene.state("A") == .shutDown && hall.state.leaving.isEmpty }
         // The next session of the same agent hears it, and nobody else does.
-        XCTAssertEqual(said(hall, 3, [who]), ["Your earlier session closed, so its turn ended. Its builds were stopped and its simulators were shut down."])
+        XCTAssertEqual(said(hall, 3, [who]), ["Your earlier session closed, so its turn ended. Hallkeeper is stopping its builds and shutting its simulators down."])
         XCTAssertEqual(said(hall, 3, [agent(.qa, "Example", "013")]), [])
         hall.told(hall.messages(for: session(3), [who]).map(\.id), session: session(3))
         XCTAssertEqual(said(hall, 3, [who]), [], "once")
@@ -405,7 +537,7 @@ import XCTest
         let late = try scene.reopen()
         XCTAssertEqual(running(late), ["QA, Example"], "nothing begins or ends before the first look")
         await scene.keepsUp("the next one", late) { running(late) == ["QA, Notes"] }
-        XCTAssertEqual(said(late, 1), ["Your turn ended because its 60 minutes ran out. Its builds were stopped and its simulators were shut down."])
+        XCTAssertEqual(said(late, 1), ["Your turn ended because its 60 minutes ran out. Hallkeeper is stopping its builds and shutting its simulators down."])
     }
 
     /// The app went away in the middle of ending a turn.

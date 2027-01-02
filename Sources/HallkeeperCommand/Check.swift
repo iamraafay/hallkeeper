@@ -142,7 +142,8 @@ public struct Check {
             return rest.prefix(4).compactMap { ["runtime", "rename"].contains($0.text) ? nil : never([$0]) }
         case "fastlane", "snapshot":
             // Deletes every simulator and makes new ones.
-            return rest.contains { $0.text == "reset_simulators" } ? [.making, .removing] : []
+            return rest.contains { $0.text == "reset_simulators" } ? [.making, .removing] : program == "fastlane" ? fastlane(rest) : []
+        case _ where builders.contains(program): return builder(program, rest)
         case _ where removers.contains(program), "find":
             return rest.contains { $0.text.contains(home) } && (program != "find" || rest.contains { $0.text == "-delete" }) ? [.removing] : []
         case "maestro": return rest.contains { $0.text == "start-device" } ? [.making] : []
@@ -155,6 +156,65 @@ public struct Check {
             guard let index = rest.firstIndex(where: { $0.text == "-CurrentDeviceUDID" }), index + 1 < rest.count else { return [.unnamed] }
             return [named(rest[index + 1])]
         default: return []
+        }
+    }
+
+    // MARK: Tools that build with Xcode themselves
+
+    private static let builders: Set = ["flutter", "tuist", "carthage", "xctool", "react-native", "expo", "cap", "capacitor", "cordova", "detox", "eas", "pod"]
+
+    /// A lane can do anything, so only its name says what. `fastlane beta` may build too, and nobody can tell.
+    private static func fastlane(_ words: [Shell.Word]) -> [Need] {
+        var rest = words.map(\.text)[...]
+        while let option = rest.first, option.hasPrefix("-") { rest = rest.dropFirst(option == "--env" ? 2 : 1) }
+        let names = rest.prefix { !$0.hasPrefix("-") }
+        guard !names.contains("android") else { return [] }
+        let others: Set = ["lanes", "list", "docs", "init", "env", "action", "actions", "add_plugin", "search_plugins"]
+        guard let first = names.first, !others.contains(first) else { return [] }
+        return names.contains { name in ["test", "build", "gym", "scan", "snapshot", "screenshot", "archive"].contains(where: name.lowercased().contains) } ? [.turn] : []
+    }
+
+    private static func builder(_ program: String, _ words: [Shell.Word]) -> [Need] {
+        /// The value of the first of these options, as in "--target X" and "--target=X".
+        func value(_ names: String...) -> Shell.Word? {
+            for (index, word) in words.enumerated() {
+                if names.contains(word.text) { return index + 1 < words.count && !words[index + 1].text.hasPrefix("-") ? words[index + 1] : nil }
+                if let name = names.first(where: { word.text.hasPrefix($0 + "=") }) { return Shell.Word(text: String(word.text.dropFirst(name.count + 1)), isOpen: word.isOpen) }
+            }
+            return nil
+        }
+        func has(_ names: String...) -> Bool { words.contains { names.contains($0.text) } }
+        /// Without a name, these pick a simulator themselves.
+        func on(_ device: Shell.Word?) -> [Need] { [.turn, device.map(named) ?? .unnamed] }
+
+        switch program {
+        case "flutter":
+            if has("build") { return has("ios", "ipa", "macos", "ios-framework", "macos-framework") ? [.turn] : [] }
+            guard has("run", "drive") || has("test") && words.contains(where: { $0.text.contains("integration_test") }) else { return [] }
+            guard let device = value("-d", "--device-id"), !device.isOpen else { return on(nil) }
+            let id = device.text
+            if id == "macos" { return [.turn] }
+            // Browsers, other systems, and what Android calls its devices.
+            let isOther = ["chrome", "edge", "web-server", "web", "linux", "windows", "android"].contains(id) || id.hasPrefix("emulator-") || id.contains(":") || id.range(of: "^[0-9A-Z]{6,20}$", options: .regularExpression) != nil
+            // A real iPhone.
+            let isReal = id.range(of: "^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}|[0-9a-f]{40})$", options: .regularExpression) != nil
+            return isOther ? [] : isReal ? [.turn] : on(device)
+        case "react-native":
+            if has("run-ios") { return has("--device") && value("--udid", "--simulator") == nil ? [.turn] : on(value("--udid", "--simulator")) }
+            return has("build-ios", "run-macos", "build-macos") ? [.turn] : []
+        case "expo":
+            if has("run:ios") { return on(value("--device", "-d")) }
+            return has("start") && has("--ios", "-i") ? [.unnamed] : []
+        case "cap", "capacitor", "cordova":
+            guard has("ios"), !has("--list") else { return [] }
+            if has("run", "emulate") { return has("--device") ? [.turn] : on(value("--target")) }
+            return has("build", "compile") ? [.turn] : []
+        case "eas": return has("build") && has("--local") && !has("android") ? [.turn] : []
+        case "detox": return has("build", "test") && words.contains { $0.text.contains("ios") } ? [.turn] : []
+        case "tuist": return ["build", "test", "run", "xcodebuild", "cache"].contains(words.first?.text) ? [.turn] : []
+        case "carthage": return ["build", "update", "bootstrap"].contains(words.first?.text) && !has("--no-build") ? [.turn] : []
+        case "pod": return has("lint") || has("push") && has("repo", "trunk") ? [.turn] : []
+        default: return [.turn]
         }
     }
     private static func named(_ word: Shell.Word) -> Need { word.isOpen || ["booted", "all", "unavailable"].contains(word.text) ? .unnamed : .simulator(word.text) }

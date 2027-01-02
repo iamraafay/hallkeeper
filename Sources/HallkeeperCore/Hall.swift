@@ -23,6 +23,8 @@ import Observation
 
     var starting: Set<String> = []
     var stopping: Set<String> = []
+    /// Since when each of those that are shutting down is on its way to the next one, on the awake clock.
+    var handedOver: [String: TimeInterval] = [:]
     /// Goes up with each change the app makes, so an older reading can't undo it.
     var changes = 0
     /// Xcode was asked at least once since the app opened.
@@ -271,7 +273,7 @@ import Observation
         let name = name(of: id)
         // It stays Raafay's until it is really off, so it never looks like someone else's.
         stopping.insert(id)
-        defer { stopping.remove(id) }
+        defer { stopping.remove(id); beginTurns() }
         changes += 1
         do {
             if simulator(id)?.state != .shutDown { try await host.shutDown(id) }

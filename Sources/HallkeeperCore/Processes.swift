@@ -7,10 +7,10 @@ public protocol ProcessHost: AnyObject, Sendable {
     /// The session a process belongs to.
     func session(of pid: Int32) -> Session?
     func isOpen(_ session: Session) -> Bool
-    /// Every Xcode build or test running now that the session started itself.
+    /// Every Xcode build or test running now that the session certainly started, also when what ran it is gone.
     func builds(of session: Session) -> Set<MacProcess>
-    /// Xcode builds whose starter is gone, so nothing says any more whose they are.
-    func strayBuilds() -> Set<MacProcess>
+    /// Xcode builds begun since then, when nothing says whose they are.
+    func strayBuilds(since: TimeInterval) async -> Set<MacProcess>
     /// Stops exactly these, and what they started. Returns the ones that wouldn't stop.
     func stop(_ builds: Set<MacProcess>) async -> Set<MacProcess>
 }
@@ -19,7 +19,7 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     public init() {}
     public var now: TimeInterval { Date().timeIntervalSince1970 }
 
-    private struct Entry { var process: MacProcess, parent: Int32 }
+    private struct Entry { var process: MacProcess, parent: Int32, group: Int32 }
 
     /// Every process, by number.
     private func all() -> [Int32: Entry] {
@@ -41,7 +41,7 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     }
     private static func entry(_ info: kinfo_proc) -> Entry {
         let time = info.kp_proc.p_un.__p_starttime
-        return Entry(process: MacProcess(pid: info.kp_proc.p_pid, began: Double(time.tv_sec) + Double(time.tv_usec) / 1e6), parent: info.kp_eproc.e_ppid)
+        return Entry(process: MacProcess(pid: info.kp_proc.p_pid, began: Double(time.tv_sec) + Double(time.tv_usec) / 1e6), parent: info.kp_eproc.e_ppid, group: info.kp_eproc.e_pgid)
     }
     private func path(_ pid: Int32) -> String {
         var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
@@ -53,12 +53,13 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     /// For anything else it is the program that ran the command, such as a script.
     public func session(of pid: Int32) -> Session? {
         guard let first = entry(pid)?.parent else { return nil }
-        var next = first
+        var next = first, found = entry(first)?.process
         while let entry = entry(next) {
-            if isClaudeCode(next) { return entry.process }
+            if isClaudeCode(next) { found = entry.process; break }
             next = entry.parent
         }
-        return entry(first)?.process
+        if let found { watch(found) }
+        return found
     }
     private func isClaudeCode(_ pid: Int32) -> Bool {
         let path = path(pid)
@@ -87,12 +88,13 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     static let patience = 0.5
 
     public func builds(of session: Session) -> Set<MacProcess> {
+        watch(session)
         let known = { [self] in lock.withLock { last[session.pid].flatMap { $0.session == session ? $0.builds : nil } ?? [] } }
         guard lock.withLock({ defer { isLooking = true }; return !isLooking }) else { return known() }
         let done = DispatchSemaphore(value: 0)
         looking.async { [self] in
             let found = look(for: session)
-            lock.withLock { last = last.filter { isOpen($0.value.session) }; last[session.pid] = (session, found); isLooking = false }
+            lock.withLock { last = last.filter { $0.value.session == session || isOpen($0.value.session) }; last[session.pid] = (session, found); isLooking = false }
             done.signal()
         }
         _ = done.wait(timeout: .now() + Self.patience)
@@ -100,29 +102,122 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     }
 
     private func look(for session: Session) -> Set<MacProcess> {
+        watching.sync { follow(session) }
         let all = all()
+        guard let seen = lock.withLock({ watches[session]?.seen }) else { return [] }
         return Set(allBuilds(all).filter { build in
-            var next = build.parent
-            while let entry = all[next], next > 1 {
-                if entry.process == session { return true }
-                // Another session, started by this one, has turns of its own.
-                if isClaudeCode(next) { return false }
-                next = entry.parent
+            // What ran it may be gone, but macOS still knows by whom it was started, and in which group.
+            var next = build, isSeen = false
+            while true {
+                if let one = identity(next.process.pid), seen.identities.contains(one.parent) { isSeen = true }
+                if seen.groups.contains(next.group), !seen.shared.contains(next.group) { isSeen = true }
+                guard next.parent > 1, let parent = all[next.parent] else { return isSeen && next.parent <= 1 }
+                if parent.process == session { return true }
+                // Another session, started by this one, has turns of its own. And anyone can start something in these.
+                if isClaudeCode(parent.process.pid) || Self.isShared(path(parent.process.pid)) { return false }
+                next = parent
             }
-            return false
         }.map(\.process))
     }
+
+    // MARK: Remembering what a session started
+
+    /// Everything seen below a session. A shell that leaves a build behind is gone in a moment, so macOS says when
+    /// the session starts something, and it is looked up right then.
+    private struct Seen {
+        /// The numbers macOS gives each process only once. A build keeps the one of whoever started it.
+        var identities: Set<UInt64> = []
+        /// Process groups, by the process that made them. Claude Code runs each command in a group of its own.
+        /// The number isn't used again while anything is still in it.
+        var groups: Set<Int32> = []
+        /// Groups with another session in them, so they don't say whose something is.
+        var shared: Set<Int32> = []
+        var last: TimeInterval = 0
+    }
+    private struct Watch { var source: DispatchSourceProcess, seen = Seen() }
+    private var watches: [Session: Watch] = [:]
+    private let watching = DispatchQueue(label: "sessions", qos: .userInteractive)
+
+    private func watch(_ session: Session) {
+        lock.withLock {
+            guard watches[session] == nil, isOpen(session) else { return }
+            // Long gone, and nobody asked since.
+            for (old, watch) in watches where !isOpen(old) && ProcessInfo.processInfo.systemUptime - watch.seen.last > 60 { watch.source.cancel(); watches[old] = nil }
+            let source = DispatchSource.makeProcessSource(identifier: session.pid, eventMask: .fork, queue: watching)
+            source.setEventHandler { [weak self] in self?.follow(session) }
+            watches[session] = Watch(source: source)
+            source.resume()
+        }
+        watching.async { [self] in follow(session) }
+    }
+
+    /// Only one at a time, so an older look never undoes a newer one.
+    private func follow(_ session: Session) {
+        let all = all()
+        var children: [Int32: [Entry]] = [:]
+        for entry in all.values { children[entry.parent, default: []].append(entry) }
+        var found: [Entry] = [], others: [Entry] = []
+        var next = all[session.pid]?.process == session ? children[session.pid] ?? [] : []
+        while let entry = next.popLast() {
+            if isClaudeCode(entry.process.pid) { others.append(entry); continue }
+            found.append(entry)
+            next += children[entry.process.pid] ?? []
+        }
+        let identities = Set(found.compactMap { identity($0.process.pid)?.own }), own = all[session.pid]?.process == session ? identity(session.pid)?.own : nil
+        // One that had only just begun when it was first seen may have turned into another session.
+        let theirs = Set(others.compactMap { identity($0.process.pid)?.own }), now = ProcessInfo.processInfo.systemUptime
+        let used = Set(all.values.map(\.group))
+        lock.withLock {
+            guard var seen = watches[session]?.seen else { return }
+            // After a while without a look, a number may have been used again.
+            seen.groups = now - seen.last > 5 ? seen.groups.filter { all[$0] != nil && found.map(\.process.pid).contains($0) } : seen.groups.intersection(used)
+            seen.shared.formIntersection(used)
+            seen.groups.formUnion(found.map(\.process.pid)); seen.shared.formUnion(others.map(\.group))
+            seen.groups.subtract(others.map(\.process.pid))
+            seen.identities.formUnion(identities); seen.identities.subtract(theirs)
+            if let own { seen.identities.insert(own) }
+            seen.last = max(seen.last, now)
+            watches[session]?.seen = seen
+        }
+    }
+
+    /// The number macOS gives this process, and that of whoever started it. Neither is ever used again before a restart.
+    private func identity(_ pid: Int32) -> (own: UInt64, parent: UInt64)? {
+        // PROC_PIDUNIQIDENTIFIERINFO: 16 bytes of the program's own ID, and then these two.
+        var bytes = [UInt64](repeating: 0, count: 7)
+        guard proc_pidinfo(pid, 17, 0, &bytes, 56) == 56, bytes[2] > 0 else { return nil }
+        return (bytes[2], bytes[3])
+    }
+    /// One of these serves many, whoever started it.
+    private static func isShared(_ path: String) -> Bool { ["/tmux", "/screen", "/zellij"].contains(where: path.hasSuffix) }
 
     func allBuilds() -> [(process: MacProcess, path: String)] { allBuilds(all()).map { ($0.process, path($0.process.pid)) } }
     func children(of pid: Int32) -> Set<MacProcess> { Set(all().values.filter { $0.parent == pid }.map(\.process)) }
 
-    public func strayBuilds() -> Set<MacProcess> { 
+    public func strayBuilds(since: TimeInterval) async -> Set<MacProcess> {
+        final class Found: @unchecked Sendable { var builds: Set<MacProcess> = [] }
+        let found = Found(), done = DispatchSemaphore(value: 0)
+        looking.async { [self] in found.builds = strays(since); done.signal() }
+        return await withCheckedContinuation { next in
+            DispatchQueue.global().async { next.resume(returning: done.wait(timeout: .now() + 10) == .success ? found.builds : []) }
+        }
+    }
+    private func strays(_ since: TimeInterval) -> Set<MacProcess> {
         let all = all()
         return Set(allBuilds(all).filter { build in
-            var next = build.parent
-            // The shell that ran it may still be there, without the session above it.
-            while next > 1, ["/sh", "/bash", "/zsh"].contains(where: path(next).hasSuffix) { next = all[next]?.parent ?? 1 }
-            return next == 1
+            guard build.process.began >= since else { return false }
+            var top = build
+            while top.parent > 1 {
+                // One of another user, such as the login of a Terminal window.
+                guard let parent = all[top.parent] else { return false }
+                let path = path(parent.process.pid)
+                // A session's, or an app's, such as Terminal or Xcode itself.
+                if isClaudeCode(parent.process.pid) || path.contains(".app/Contents/") && !path.contains(".app/Contents/Developer/") { return false }
+                top = parent
+            }
+            // Something that was there long before, such as a CI runner, has builds of its own.
+            let path = path(top.process.pid)
+            return top.process.began >= since || Self.isShared(path) || ["/sh", "/bash", "/zsh"].contains(where: path.hasSuffix)
         }.map(\.process))
     }
 

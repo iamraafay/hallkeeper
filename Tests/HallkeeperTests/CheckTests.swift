@@ -94,9 +94,40 @@ import XCTest
         }
         XCTAssertEqual(bash("idb erase A"), [.erasing])
         for command in ["xcrun simctl help delete", "xcrun simctl help erase", "xcrun simctl runtime list", "git branch -d delete", "$GIT rename a b", "echo 'xcrun simctl delete A'", "grep -r 'simctl erase' .", "rm -rf build", "mv a b",
-                        "find . -name '*.o' -delete", "ls ~/Library/Developer/CoreSimulator/Devices", "find ~/Library/Developer/CoreSimulator/Devices -name A", "idb list-targets", "python3 -c 'print(\"erase\")'", "fastlane test"] {
+                        "find . -name '*.o' -delete", "ls ~/Library/Developer/CoreSimulator/Devices", "find ~/Library/Developer/CoreSimulator/Devices -name A", "idb list-targets", "python3 -c 'print(\"erase\")'"] {
             XCTAssertEqual(bash(command), [], command)
         }
+    }
+
+    /// Ways to hand a command to a shell, or to have another program start it.
+    func testRoundaboutWays() {
+        for (command, makes) in [("xcodebuild", false), ("xcrun simctl create A t", true)] {
+            for way in ["cat <<E | bash\n\(command)\nE", "cat <<'E' | tee a.sh | sh -s\nls\n\(command)\nE\nls", "cat <<E | sed s/a/b/ | bash\n\(command)\nE", "echo '\(command)' | tee a | sh", "bash <<< '\(command)'", "sh -s <<<\"\(command)\"",
+                        "alias x='\(command)'; x", "alias x='\(command)'", "coproc \(command)", "coproc NAME { \(command); }", "function name { \(command); }; name", "function name() { \(command); }", "name() { \(command); }", "trap '\(command)' EXIT",
+                        "tmux new -d '\(command)'", "tmux new-session -d -s one \(command)", "tmux -L me new-window -n b '\(command)'", "tmux send-keys -t one '\(command)' Enter", "tmux send -t one \(command) C-m", "tmux new -d -s one \\; send-keys '\(command)' Enter",
+                        "screen -dmS one \(command)", "screen -d -m \(command)", "screen -S one -X stuff '\(command)\n'", "watch \(command)", "watch -n 5 '\(command)'", "watch -n5 -t \(command)", "unbuffer \(command)"] {
+                XCTAssertTrue(bash(way).contains(makes ? .making : .turn), "\(way): \(bash(way))")
+            }
+        }
+        XCTAssertEqual(bash("alias s='xcrun simctl'; s create A"), [.making]); XCTAssertEqual(bash("alias s='xcrun simctl'\ns boot A"), [.simulator("A")])
+        for command in ["cat <<E | grep a\nxcodebuild\nE", "cat <<E | bash\nls\nE", "alias ll='ls -l'; ll xcodebuild", "alias", "alias ls=ls; ls", "tmux ls", "tmux kill-session -t xcodebuild", "tmux new -d -s xcodebuild", "tmux attach", "screen -ls", "screen -r xcodebuild", "watch ls",
+                        "watch -n 5 'ls | grep xcodebuild'", "function name { ls; }", "coproc cat", "grep a <<< xcodebuild", "cat <<< 'xcodebuild'", "trap - EXIT"] {
+            XCTAssertEqual(bash(command), [], command)
+        }
+    }
+
+    /// Other tools that plainly build with Xcode, or start a simulator.
+    func testToolsThatBuildWithXcode() {
+        for command in ["fastlane test", "fastlane ios test", "bundle exec fastlane mac build", "fastlane run build_app", "fastlane scan --scheme A", "fastlane gym", "fastlane --env ci test", "fastlane snapshot", "fastlane ios unit_tests", "flutter build ios --release", "flutter build ipa", "flutter build macos", "flutter run -d macos",
+                        "fvm flutter build ios", "pod lib lint", "eas build --platform ios --local", "detox build -c ios.sim.debug", "tuist build", "tuist test A", "carthage update --use-xcframeworks", "npx react-native build-ios", "npx cap build ios", "cordova build ios", "xctool build"] {
+            XCTAssertEqual(bash(command), [.turn], command)
+        }
+        for command in ["flutter run", "npx react-native run-ios", "npx expo run:ios", "yarn react-native run-ios", "npx cap run ios", "ionic cordova run ios", "cordova emulate ios"] { XCTAssertEqual(bash(command), [.turn, .unnamed], command) }
+        for command in ["flutter run -d \(id)", "flutter --verbose run --device-id=\(id)", "flutter drive --device-id \(id)", "flutter test integration_test -d \(id)", "npx react-native run-ios --udid \(id)", "npx expo run:ios --device \(id)", "npx cap run ios --target \(id)", "cordova run ios --target=\(id)"] {
+            XCTAssertEqual(bash(command), [.turn, .simulator(id)], command)
+        }
+        for command in ["fastlane --version", "fastlane lanes", "fastlane android test", "fastlane match", "fastlane match --app_identifier com.example.test", "pod install", "flutter test", "flutter pub get", "flutter build apk", "flutter run -d chrome", "flutter run -d emulator-5554", "flutter doctor", "tuist generate", "npx cap sync", "npx react-native run-android",
+                        "npx expo start", "yarn build", "yarn test", "npm run build", "cordova build android", "npx create-vite"] { XCTAssertEqual(bash(command), [], command) }
     }
 
     /// A project can ask for copies in its own settings, so tests have to say no.
@@ -117,7 +148,8 @@ import XCTest
 
     /// Odd and endless text never hangs or stops it.
     func testStrangeCommands() {
-        for command in ["'", "\"", "$(", "`", "${", "<<", "cat <<EOF", "\\", "$(($(", String(repeating: "$(", count: 5000), String(repeating: "(", count: 5000), "a=$a; $a", "&&||;;|", ">", "-", "=", "xargs", "env", "timeout", "bash -c", "eval"] {
+        for command in ["'", "\"", "$(", "`", "${", "<<", "cat <<EOF", "\\", "$(($(", String(repeating: "$(", count: 5000), String(repeating: "(", count: 5000), "a=$a; $a", "&&||;;|", ">", "-", "=", "xargs", "env", "timeout", "bash -c", "eval", "alias", "alias a=a; a", "alias a=b; alias b=a; a", "alias a='a a'; a", "tmux", "tmux new -s", "tmux \\;", "screen", "screen -X", "screen -S", "watch", "watch -n", "trap", "coproc", "function", "<<<", "bash <<<", "cat <<A <<B | sh", "fastlane", "flutter run -d", "npx", "expo run:ios --device",
+                        (0..<40).map { "alias a\($0)='a\($0 + 1);a\($0 + 1)'" }.joined(separator: "\n") + "\na0"] {
             _ = bash(command)
         }
         let began = Date()

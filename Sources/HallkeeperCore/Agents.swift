@@ -13,6 +13,8 @@ extension Hall {
         agent.project = projects.first { Self.same($0, asked.project) } ?? asked.project
         // One whose session has just closed shouldn't keep the next session out until the next look.
         endTurns()
+        // Whoever could go already goes before this one joins.
+        beginTurns()
         func refuse(_ session: Session?, _ what: String) -> HallError {
             HallError(session == asking ? "You already have \(what)." : "\(full(agent)) already has \(what), in another session that is still open.")
         }
@@ -31,7 +33,10 @@ extension Hall {
         let request = Request(agent: agent, simulators: ids, session: asking)
         // CI goes ahead of the others, but not ahead of anyone Raafay moved, or of CI runs that came first.
         let index = agent.role == .ci ? state.waiting.lastIndex { $0.isMoved == true || $0.agent.role == .ci }.map { $0 + 1 } ?? 0 : state.waiting.count
-        state.waiting.insert(request, at: index)
+        // Whoever is only waiting for a simulator to be handed over is next, also when CI joins right then.
+        let next = line().filter(\.isHeld).map(\.request), isNext = { (one: Request) in next.contains { $0.id == one.id } }
+        let ahead = Array(state.waiting[..<index]), behind = Array(state.waiting[index...])
+        state.waiting = ahead + behind.filter(isNext) + [request] + behind.filter { !isNext($0) }
         let listed = ids.map(name(of:))
         log("asked", "\(agent.title) asked for a turn\(ids.isEmpty ? " without a simulator" : " with \(Self.join(listed))").", listed, agent: agent)
         beginTurns()
@@ -64,16 +69,39 @@ extension Hall {
     /// Begins every turn that can begin, in order.
     func beginTurns() {
         guard hasRead, problem == nil else { return }
+        let moving = state.leaving.union(stopping)
+        handedOver = handedOver.filter { moving.contains($0.key) }.merging(moving.map { ($0, clock.awake) }) { old, _ in old }
         for request in state.waiting where whyWaiting(request.id) == nil { begin(request) }
     }
 
     /// Why this one can't begin yet, or nil when it can.
-    public func whyWaiting(_ id: String) -> String? {
-        guard let index = state.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+    public func whyWaiting(_ id: String) -> String? { line().first { $0.request.id == id }?.why }
+
+    /// Everyone in line, with why they can't begin yet. `isHeld` means that only a moment is in the way,
+    /// such as a simulator that is shutting down, so nobody behind gets that place or that role.
+    private func line() -> [(request: Request, why: String?, isHeld: Bool)] {
+        var held: [Request] = []
+        return state.waiting.indices.map { index in
+            let request = state.waiting[index]
+            if let why = obstacle(index, held) { return (request, why, false) }
+            guard let why = moment(request) else { return (request, nil, false) }
+            held.append(request)
+            return (request, why, true)
+        }
+    }
+    /// A simulator is handed over in seconds. One that takes longer than this is stuck, and nobody waits for it.
+    static let handoverLimit: TimeInterval = 120
+    private func isHandedOver(_ id: String) -> Bool {
+        (state.leaving.contains(id) || stopping.contains(id)) && clock.awake - (handedOver[id] ?? clock.awake) < Self.handoverLimit
+    }
+
+    /// Something that lasts until somebody else is done, or longer.
+    private func obstacle(_ index: Int, _ held: [Request]) -> String? {
         let request = state.waiting[index]
         for id in request.simulators {
             let name = name(of: id)
             if let ahead = state.waiting[..<index].first(where: { $0.simulators.contains(id) }) { return "\(ahead.agent.title) is ahead and waits for \(name) too" }
+            if isHandedOver(id) { continue }
             switch status(of: id) {
             case .yours: return "a person is using \(name)"
             case .inUse(let turn): return "\(turn.agent.title) is using \(name)"
@@ -83,12 +111,21 @@ extension Hall {
                 if simulator(id) == nil { return "\(name) isn’t on this Mac right now" }
             }
         }
-        // One whose builds are still being stopped isn't quite over.
-        let running = state.turns + state.ending
-        if let same = running.first(where: { $0.agent.role == request.agent.role }) { return "another \(request.agent.role.title) turn is running, for \(same.agent.project)" }
-        if running.count >= Self.mostTurns { return "two turns are running, and that is the most at once" }
+        if let same = state.turns.first(where: { $0.agent.role == request.agent.role }) { return "another \(request.agent.role.title) turn is running, for \(same.agent.project)" }
+        if state.turns.count >= Self.mostTurns { return "two turns are running, and that is the most at once" }
+        if let next = held.first(where: { $0.agent.role == request.agent.role }) ?? (state.turns.count + held.count >= Self.mostTurns ? held.first : nil) {
+            return "\(next.agent.title) is next and begins in a moment"
+        }
         if let problem { return "Xcode’s simulators can’t be read. \(problem)" }
         return hasRead ? nil : "Hallkeeper has just opened"
+    }
+    /// Something that is over in seconds.
+    private func moment(_ request: Request) -> String? {
+        if let id = request.simulators.first(where: isHandedOver) { return "\(name(of: id)) is still shutting down" }
+        // A turn whose builds are still being stopped isn't quite over.
+        let isFull = state.turns.count + state.ending.count >= Self.mostTurns
+        guard let last = state.ending.first(where: { isFull || $0.agent.role == request.agent.role }) else { return nil }
+        return "the builds of \(last.agent.title)’s turn are still being stopped"
     }
 
     private func begin(_ request: Request) {
@@ -207,7 +244,7 @@ extension Hall {
 
     private func stop(_ turn: Turn, _ why: String, _ message: String) {
         log("stopped", "\(turn.agent.title)’s turn was stopped because \(why).", turn.simulators.map(name(of:)), agent: turn.agent)
-        tell(turn.agent, turn.session, message + (turn.simulators.isEmpty ? " Its builds were stopped." : " Its builds were stopped and its simulators were shut down."))
+        tell(turn.agent, turn.session, message + " Hallkeeper is stopping its builds\(turn.simulators.isEmpty ? "" : " and shutting its simulators down").")
         end(turn)
     }
 
@@ -234,25 +271,34 @@ extension Hall {
     private func clean(_ turn: Turn) async {
         guard state.ending.contains(where: { $0.id == turn.id }), cleaning.insert(turn.id).inserted, let session = turn.session else { return }
         defer { cleaning.remove(turn.id) }
-        let mine = (turn.builds ?? []).filter(processes.isOpen).union(builds(of: turn, session))
+        func mine() -> Set<MacProcess> { (turn.builds ?? []).filter(processes.isOpen).union(builds(of: turn, session)) }
+        func hasAnother() -> Bool { state.turns.contains { $0.session == session } }
         var left = Set<MacProcess>()
-        if state.turns.contains(where: { $0.session == session }) {
+        if hasAnother() {
             // The same session has another turn, and a build doesn't say which of the two it is for.
-            left = mine
+            left = mine()
         } else {
-            left = await processes.stop(mine)
-            if !processes.isOpen(session) {
-                // Begun in the last moment before the session went, so nobody saw whose they are.
-                let known = Set((state.turns + state.ending).flatMap { $0.builds ?? [] })
-                left.formUnion(processes.strayBuilds().filter { $0.began >= turn.began ?? .infinity && !known.contains($0) })
+            // What ran the builds may have another one to start, once the first is gone.
+            for round in 0..<3 {
+                let found = mine().subtracting(left)
+                guard !found.isEmpty, round == 0 || !hasAnother() else { break }
+                left.formUnion(await processes.stop(found))
+                try? await Task.sleep(for: .milliseconds(200))
             }
         }
+        // Nothing says whose these are. They may be this turn's, so they are named, and nobody else's are.
+        let since = turn.began ?? .infinity, strays = await processes.strayBuilds(since: since)
+        let others = (state.turns + state.ending).filter { $0.id != turn.id }
+        let known = others.flatMap { one in (one.builds ?? []).union(one.session.map { $0 == session ? [] : processes.builds(of: $0) } ?? []) }
+        left.formUnion(strays.filter { $0.began >= since && processes.isOpen($0) }.subtracting(known))
         state.ending.removeAll { $0.id == turn.id }
         if !left.isEmpty {
             let numbers = Self.join(left.map { String($0.pid) }.sorted())
             let text = "Hallkeeper left \(left.count == 1 ? "an Xcode build" : "\(left.count) Xcode builds") running after \(turn.agent.title)’s turn, because it couldn’t be sure whose \(left.count == 1 ? "it is" : "they are") or couldn’t stop \(left.count == 1 ? "it" : "them"). Process \(numbers)."
             log("left running", text, agent: turn.agent)
             notice = text
+            let one = left.count == 1
+            tell(turn.agent, session, "\(one ? "An Xcode build" : "\(left.count) Xcode builds") may still be running after your turn: process \(numbers). Hallkeeper couldn’t be sure whose \(one ? "it is" : "they are"), or couldn’t stop \(one ? "it" : "them"). \(one ? "Check first whether it is yours, and stop it only then." : "Check first which of them are yours, and stop only those.")")
         }
         changed()
         // Whoever stopped the builds, its simulators can go now.

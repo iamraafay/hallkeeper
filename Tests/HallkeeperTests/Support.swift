@@ -19,14 +19,19 @@ final class FakeProcesses: ProcessHost, @unchecked Sendable {
     var running: [Session: Set<MacProcess>] = [:]
     var strays: Set<MacProcess> = [], stubborn: Set<MacProcess> = []
     private(set) var stopped: Set<MacProcess> = []
+    var slow = Duration.zero
+    /// What begins as soon as another one is stopped.
+    var next: [MacProcess: MacProcess] = [:]
     func session(of pid: Int32) -> Session? { Session(pid: pid, began: 1) }
     func isOpen(_ session: Session) -> Bool { !closed.contains(session) }
     /// Once a session is gone, nothing leads from it to its builds.
     func builds(of session: Session) -> Set<MacProcess> { isOpen(session) ? (running[session] ?? []).subtracting(closed) : [] }
-    func strayBuilds() -> Set<MacProcess> { strays }
+    func strayBuilds(since: TimeInterval) async -> Set<MacProcess> { strays }
     func stop(_ builds: Set<MacProcess>) async -> Set<MacProcess> {
+        try? await Task.sleep(for: slow)
         stopped.formUnion(builds)
         closed.formUnion(builds.subtracting(stubborn))
+        for (session, all) in running { running[session] = all.union(builds.compactMap { all.contains($0) ? next[$0] : nil }) }
         return builds.intersection(stubborn)
     }
 }
