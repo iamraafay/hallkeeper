@@ -56,7 +56,7 @@ hallkeeper done --passed
 - **Done** gives the turn back. Hallkeeper stops the turn's builds and shuts its simulators down.
 - The others are `leave`, `list`, `restart`, `add`, `remove` and, for QA, `reset`.
 
-A turn also ends when its time runs out (CI 15 minutes, Builder 30, QA 60), when the agent's session closes, or when you take control. The agent hears why the next time it uses the command. An agent is known by its role, project and story, so a new session of the same one hears it too.
+A turn also ends when its time runs out (CI 15 minutes, Builder and Product 30, QA 60), when the agent's session closes, or when you take control. The agent hears why the next time it uses the command. An agent is known by its role, project and story, so a new session of the same one hears it too.
 
 The command ends with 0 when it is done, 1 when something is refused, 2 when it doesn't understand, 3 when the agent is still in line, and 4 when Hallkeeper is closed.
 
@@ -81,7 +81,9 @@ Put this in the project's own `.claude/settings.json`. Hallkeeper never changes 
 }
 ```
 
-Claude Code then asks Hallkeeper before each of these. Without a turn, it refuses a command that starts or uses a simulator or builds with Xcode, and tells the agent how to ask. With a turn, it refuses simulators that aren't part of it. Everything else goes on as before. `"onFailure": "block"` needs Claude Code 2.1.295 or later.
+Claude Code then asks Hallkeeper before each of these. Without a turn, it refuses a command that starts or uses a simulator or builds with Xcode, and tells the agent how to ask. With a turn, it refuses simulators that aren't part of it.
+
+Creating or copying a simulator is always refused, with or without a turn: agents use one from the list. Xcode can also make copies to run tests side by side, so tests need `-parallel-testing-enabled NO`. Everything else goes on as before. `"onFailure": "block"` needs Claude Code 2.1.295 or later.
 
 **To undo it,** delete that entry. Do this before you delete or move Hallkeeper: while the entry points to a command that isn't there, Claude Code blocks every shell command in the project.
 
@@ -89,7 +91,7 @@ Claude Code then asks Hallkeeper before each of these. Without a turn, it refuse
 
 What it can't do:
 
-- It reads the command, not what a script does. An agent that runs `./test.sh`, where that script calls `xcodebuild`, isn't stopped.
+- It reads the command, not what a script does. An agent that runs `./test.sh`, where that script calls `xcodebuild`, isn't stopped. Tests started inside Xcode can still make copies, if the project asks for them.
 - It covers Claude Code in the Terminal. Some tools of the Claude desktop app may slip past it.
 - Anyone who can edit the project's settings can turn it off. It keeps agents orderly, not out.
 
@@ -209,7 +211,7 @@ A sample file. Every part except a simulator's `name`, and a turn's `role` and `
 }
 ```
 
-`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing, one with `"staysUpright": true` has an app that doesn't turn with the device, and one with `"white": true` has a white screen. `role` is `builder`, `ci` or `qa`. Turns in a sample end when their time runs out, but have no session that could close.
+`state` is `shutDown`, `starting`, `running` or `shuttingDown`. A simulator with `"moves": true` has a screen that never stops changing, one with `"staysUpright": true` has an app that doesn't turn with the device, and one with `"white": true` has a white screen. `role` is `builder`, `ci`, `qa` or `product`. Turns in a sample end when their time runs out, but have no session that could close.
 
 A clock file. Every part is optional:
 

@@ -13,6 +13,12 @@ public struct Check {
         case simulator(String)
         /// Some simulator, and the command doesn't say which.
         case unnamed
+        /// Makes or copies a simulator. Nobody may, with or without a turn.
+        case making
+        /// What `simctl` or `xcodebuild` should do is only known when the command runs.
+        case hidden
+        /// Tests that Xcode may run on copies of the simulator, if the project says so.
+        case copies
     }
 
     /// Why the agent has to stop, or nil to go on. `data` is what Claude Code says about the tool it is about to use.
@@ -24,9 +30,19 @@ public struct Check {
         guard !needs.isEmpty else { return nil }
         let how = """
         Ask for a turn first, with the simulators you need or none:
-          \(me) ask --role builder|ci|qa --project NAME [--story ID] [SIMULATOR ...]
+          \(me) ask --role builder|ci|qa|product --project NAME [--story ID] [SIMULATOR ...]
         “\(me) help” says more.
         """
+        // These don't depend on a turn, so Hallkeeper isn't asked.
+        if needs.contains(.making) {
+            return """
+            Blocked: agents never create or copy a simulator, with or without a turn. Use one from Hallkeeper's list.
+            “\(me) list” shows them. Then ask for a turn with the one you need:
+              \(me) ask --role builder|ci|qa|product --project NAME [--story ID] SIMULATOR
+            If none of them fits, tell the person you work for.
+            """
+        }
+        if needs.contains(.hidden) { return "Blocked: write out in the command itself what simctl or xcodebuild should do, without variables for it." }
         let answer: Answer
         do { answer = try Line.ask(Question(.holding), at: path) } catch {
             return "Blocked: simulators and Xcode builds need a turn from Hallkeeper. \(Command.explain(error))\n\(how)"
@@ -37,7 +53,8 @@ public struct Check {
         let names = mine.isEmpty ? "Your turn has no simulator." : "Your turn has " + mine.map { "\($0.name) (\($0.id))" }.joined(separator: " and ") + "."
         for need in needs {
             switch need {
-            case .turn: continue
+            case .turn, .making, .hidden: continue
+            case .copies: return "Blocked: Xcode may run these tests on copies of the simulator, and nobody makes those. Add this to the command: -parallel-testing-enabled NO"
             case .unnamed: return "Blocked: say which simulator, with its ID written out in the command. \(names)"
             case .simulator(let wanted):
                 if mine.contains(where: { [$0.id, $0.name].contains { $0.caseInsensitiveCompare(wanted) == .orderedSame } }) { continue }
@@ -49,7 +66,10 @@ public struct Check {
 
     static func needs(tool: String, input: [String: Any]) -> [Need] {
         if let command = input["command"] as? String, ["Bash", "Monitor"].contains(tool) || tool.hasPrefix("mcp__terminal__") {
-            return Shell.commands(in: command).flatMap(needs)
+            let commands = Shell.commands(in: command)
+            // Such as $(xcrun --find simctl) create.
+            let isMade = command.contains("simctl") && commands.contains { $0.count > 1 && $0[0].isOpen && making.contains($0[1].text) }
+            return (isMade ? [.making] : []) + commands.flatMap(needs)
         }
         if tool.hasPrefix("mcp__Claude_Code_iOS_Simulator__") {
             if tool.hasSuffix("build") { return [.turn] }
@@ -72,15 +92,26 @@ public struct Check {
     // MARK: Programs
 
     /// These only read, or aren't about one simulator.
-    private static let harmless: Set = ["", "help", "list", "runtime", "create", "logverbose", "diagnose", "getenv", "get_app_container", "listapps", "appinfo"]
+    private static let harmless: Set = ["", "help", "list", "runtime", "logverbose", "diagnose", "getenv", "get_app_container", "listapps", "appinfo"]
     /// Xcode builds nothing when it is asked one of these.
     private static let questions: Set = ["-version", "-list", "-showsdks", "-showdestinations", "-showBuildSettings", "-showTestPlans", "-help", "-usage", "-license",
                                          "-checkFirstLaunchStatus", "-runFirstLaunch", "-downloadPlatform", "-resolvePackageDependencies"]
 
+    private static let making: Set = ["create", "clone"]
+    /// Languages that can start a program from a line of their own.
+    private static let languages = ["python", "node", "ruby", "perl", "osascript", "swift", "php", "deno", "bun"]
+    /// The same two things, written in another language, such as ["simctl", "create", …].
+    private static let makingInText = #"simctl\b[\s"'`,\[\]()\\]+(create|clone)\b|-parallel-testing-enabled[\s"'`,\\]+YES\b|-(parallel-testing-worker-count|maximum-parallel-testing-workers)\b"#
+
     private static func needs(_ command: [Shell.Word]) -> [Need] {
         guard let first = command.first else { return [] }
-        let rest = Array(command.dropFirst())
-        switch Shell.program(first) {
+        let rest = Array(command.dropFirst()), program = Shell.program(first)
+        if languages.contains(where: program.hasPrefix) {
+            return rest.contains { $0.text.range(of: makingInText, options: .regularExpression) != nil } ? [.making] : []
+        }
+        switch program {
+        case "idb": return rest.first.map { making.contains($0.text) } == true ? [.making] : []
+        case "maestro": return rest.contains { $0.text == "start-device" } ? [.making] : []
         case "simctl": return simctl(rest)
         case "xcodebuild": return xcodebuild(rest)
         case "open":
@@ -98,30 +129,65 @@ public struct Check {
         var rest = words[...]
         while let option = rest.first, option.text.hasPrefix("-") { rest = rest.dropFirst(["--set", "--profiles"].contains(option.text) ? 2 : 1) }
         guard let action = rest.popFirst() else { return [] }
-        if !action.isOpen && harmless.contains(action.text) { return [] }
+        if action.isOpen { return [.hidden] }
+        if making.contains(action.text) { return [.making] }
+        if harmless.contains(action.text) { return [] }
         // The first thing after the action that isn't an option.
         while let option = rest.first, option.text.hasPrefix("-") { rest = rest.dropFirst(["-a", "--arch"].contains(option.text) ? 2 : 1) }
         return [rest.first.map(named) ?? .unnamed]
     }
 
+    /// Options without a value after them.
+    private static let switches: Set = ["-quiet", "-verbose", "-hideShellScriptEnvironment", "-allowProvisioningUpdates", "-allowProvisioningDeviceRegistration", "-skipPackagePluginValidation",
+                                        "-skipMacroValidation", "-skipUnavailableActions", "-disableAutomaticPackageResolution", "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates", "-alltargets", "-json",
+                                        "-parallelizeTargets", "-disable-concurrent-destination-testing", "-run-tests-until-failure", "-retry-tests-on-failure"]
+
     private static func xcodebuild(_ words: [Shell.Word]) -> [Need] {
         if words.contains(where: { questions.contains($0.text) }) { return [] }
-        var needs = [Need.turn]
-        for (index, word) in words.enumerated() where word.text == "-destination" && index + 1 < words.count {
-            let destination = words[index + 1]
-            var parts: [String: String] = [:]
-            for part in destination.text.split(separator: ",") {
-                let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-                if pair.count == 2 { parts[pair[0].lowercased()] = pair[1] }
+        var needs = [Need.turn], isTest = false, staysOnOne = false
+        /// Whether anything it runs on is, or may be, a simulator.
+        var others = 0, destinations = 0
+        var index = 0
+        while index < words.count {
+            let word = words[index]
+            index += 1
+            guard word.text.hasPrefix("-") else {
+                if word.isOpen, word.text.hasPrefix("$") || word.text == "…" { return [.hidden] }
+                if ["test", "test-without-building"].contains(word.text) { isTest = true }
+                continue
             }
-            let platform = parts["platform"] ?? parts["generic/platform"] ?? ""
-            if destination.isOpen { needs.append(.unnamed); continue }
-            if parts["generic/platform"] != nil || (!platform.isEmpty && !platform.contains("Simulator")) { continue }
-            if let id = parts["id"] {
-                // A real device has another kind of ID, and isn't Hallkeeper's business.
-                if platform.contains("Simulator") || UUID(uuidString: id) != nil { needs.append(.simulator(id)) }
-            } else { needs.append(parts["name"].map(Need.simulator) ?? .unnamed) }
+            if switches.contains(word.text) { continue }
+            guard index < words.count else { break }
+            let value = words[index]
+            index += 1
+            switch word.text {
+            case "-parallel-testing-worker-count", "-maximum-parallel-testing-workers": return [.making]
+            case "-parallel-testing-enabled":
+                guard !value.isOpen, value.text.uppercased() == "NO" else { return [.making] }
+                staysOnOne = true
+            case "-destination":
+                destinations += 1
+                let found = destination(value)
+                if let found { needs.append(found) } else { others += 1 }
+            default: break
+            }
         }
+        if isTest, !staysOnOne, destinations == 0 || others < destinations { needs.append(.copies) }
         return needs
+    }
+
+    /// The simulator it names, or nil when it is for something else, such as the Mac or a real device.
+    private static func destination(_ word: Shell.Word) -> Need? {
+        if word.isOpen { return .unnamed }
+        var parts: [String: String] = [:]
+        for part in word.text.split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            if pair.count == 2 { parts[pair[0].lowercased()] = pair[1] }
+        }
+        let platform = parts["platform"] ?? ""
+        if parts["generic/platform"] != nil || (!platform.isEmpty && !platform.contains("Simulator")) { return nil }
+        guard let id = parts["id"] else { return parts["name"].map(Need.simulator) ?? .unnamed }
+        // A real device has another kind of ID, and isn't Hallkeeper's business.
+        return platform.contains("Simulator") || UUID(uuidString: id) != nil ? .simulator(id) : nil
     }
 }

@@ -31,13 +31,13 @@ public struct ListedSimulator: Identifiable, Equatable, Sendable, Codable {
 }
 
 public enum Role: String, Sendable, Codable, CaseIterable {
-    case builder, ci, qa
+    case builder, ci, qa, product
     public var title: String {
-        switch self { case .builder: "Builder"; case .ci: "CI"; case .qa: "QA" }
+        switch self { case .builder: "Builder"; case .ci: "CI"; case .qa: "QA"; case .product: "Product" }
     }
     /// How long a turn may take, unless Raafay changed it.
     public var usualMinutes: Int {
-        switch self { case .ci: 15; case .builder: 30; case .qa: 60 }
+        switch self { case .ci: 15; case .builder, .product: 30; case .qa: 60 }
     }
 }
 

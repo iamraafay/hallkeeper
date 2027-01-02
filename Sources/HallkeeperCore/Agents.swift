@@ -29,7 +29,7 @@ extension Hall {
             ids.append(simulator.id)
         }
         let request = Request(agent: agent, simulators: ids, session: asking)
-        // CI goes ahead of Builder and QA, but not ahead of anyone Raafay moved, or of CI runs that came first.
+        // CI goes ahead of the others, but not ahead of anyone Raafay moved, or of CI runs that came first.
         let index = agent.role == .ci ? state.waiting.lastIndex { $0.isMoved == true || $0.agent.role == .ci }.map { $0 + 1 } ?? 0 : state.waiting.count
         state.waiting.insert(request, at: index)
         let listed = ids.map(name(of:))

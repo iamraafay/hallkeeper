@@ -12,6 +12,8 @@ struct Shell {
     private(set) var commands: [[Word]] = []
     private var variables: [String: String] = [:]
     private var depth = 0
+    /// What goes into the next command through a pipe, as far as it is known.
+    private var piped: String?
 
     static func commands(in text: String) -> [[Word]] {
         var shell = Shell()
@@ -54,10 +56,19 @@ struct Shell {
             return Array(found.dropFirst())
         }
 
-        func endCommand(_ shell: inout Shell) {
+        /// A command that waits for the text of its here-document.
+        var waiting: [Word]?
+        func endCommand(_ shell: inout Shell, isPipe: Bool = false) {
             endWord()
             skipsNext = false; wantsHeredoc = false
-            shell.add(words)
+            if !heredocs.isEmpty, waiting == nil { waiting = words }
+            let text = shell.piped
+            shell.piped = nil
+            shell.add(words, input: text)
+            // Only what these two write is known beforehand.
+            if isPipe, let first = words.first, ["echo", "printf"].contains(Self.program(first)) {
+                shell.piped = words.dropFirst().filter { !$0.text.hasPrefix("-") }.map(\.text).joined(separator: " ").replacingOccurrences(of: "\\n", with: "\n")
+            }
             words = []
         }
         func dollar(_ shell: inout Shell) {
@@ -74,6 +85,8 @@ struct Shell {
                 name = String(inside("{", "}"))
             } else {
                 while let next = at(1), next == "_" || (next.isASCII && (next.isLetter || next.isNumber)) { name.append(next); index += 1 }
+                // Whatever a function or script was given.
+                if name.isEmpty, let next = at(1), "@*".contains(next) { index += 1; return open("$" + String(next)) }
                 if name.isEmpty { return add("$") }
             }
             if let value = shell.variables[name] { add(value) } else { open("$" + name) }
@@ -116,13 +129,17 @@ struct Shell {
                 // The lines of a here-document are text, not commands.
                 while !heredocs.isEmpty {
                     let end = heredocs.removeFirst()
+                    var lines: [String] = []
+                    defer { if let waiting { self.add(waiting, input: lines.joined(separator: "\n"), isHeredoc: true) } }
                     while index + 1 < text.count {
                         var line = ""
                         while let next = at(1), next != "\n" { line.append(next); index += 1 }
                         index += 1
                         if line.trimmingCharacters(in: .whitespaces) == end { break }
+                        lines.append(line)
                     }
                 }
+                waiting = nil
             case "<" where at(1) == "(", ">" where at(1) == "(":
                 index += 1
                 read(inside("(", ")"))
@@ -137,6 +154,9 @@ struct Shell {
                     skipsNext = true
                 }
             case "&" where at(1) == ">": break
+            case "|" where at(1) != "|":
+                if at(1) == "&" { index += 1 }
+                endCommand(&self, isPipe: true)
             case ";", "&", "|", "(", ")": endCommand(&self)
             default: add(String(next))
             }
@@ -156,7 +176,9 @@ struct Shell {
     ]
     private static let shells: Set = ["sh", "bash", "zsh", "dash", "ksh"]
 
-    private mutating func add(_ command: [Word]) {
+    /// `input` is what the command reads, if that is known. Shells run it, and other languages too.
+    /// The command itself was added already when its here-document comes.
+    private mutating func add(_ command: [Word], input: String? = nil, isHeredoc: Bool = false) {
         var rest = command[...]
         while let first = rest.first {
             if let equals = first.text.firstIndex(of: "="), equals != first.text.startIndex,
@@ -166,6 +188,8 @@ struct Shell {
                 continue
             }
             let name = Self.program(first)
+            // Two words from one variable.
+            if name.contains(" ") { rest = first.text.split(separator: " ").map { Word(text: String($0)) } + rest.dropFirst(); continue }
             if Self.keywords.contains(name) { rest = rest.dropFirst(); while name != "!", rest.first?.text.hasPrefix("-") == true { rest = rest.dropFirst() }; continue }
             if let valued = Self.starters[name] {
                 rest = rest.dropFirst()
@@ -175,17 +199,29 @@ struct Shell {
             }
             if name == "eval" { return read(Array(rest.dropFirst().map(\.text).joined(separator: " "))) }
             if Self.shells.contains(name), let flag = rest.firstIndex(where: { $0.text.hasPrefix("-") && !$0.text.hasPrefix("--") && $0.text.contains("c") }) {
-                if flag + 1 < rest.endIndex { read(Array(rest[flag + 1].text)) }
+                if flag + 1 < rest.endIndex, !isHeredoc { read(Array(rest[flag + 1].text)) }
+                return
+            }
+            if Self.shells.contains(name), let input, rest.dropFirst().allSatisfy({ $0.text.hasPrefix("-") }) { return read(Array(input)) }
+            if let input, Self.readsText(name) { rest.append(Word(text: input)) }
+            if name == "find" {
+                for (index, word) in zip(rest.indices, rest) where ["-exec", "-execdir", "-ok", "-okdir"].contains(word.text) {
+                    add(rest[(index + 1)...].prefix { ![";", "+"].contains($0.text) }.map { $0.text.contains("{}") ? Word(text: $0.text, isOpen: true) : $0 })
+                }
                 return
             }
             if name == "xargs" || name == "parallel" {
                 // What it adds at the end comes from somewhere else.
                 guard let start = rest.dropFirst().firstIndex(where: { ["xcrun", "simctl", "xcodebuild", "sh", "bash", "zsh"].contains(Self.program($0)) }) else { return }
-                return add(Array(rest[start...]).map { $0.text == "{}" ? Word(text: $0.text, isOpen: true) : $0 } + [Word(text: "…", isOpen: true)])
+                let given = rest[start...].map { $0.text.contains("{}") ? Word(text: $0.text, isOpen: true) : $0 }
+                let added = input.map { $0.split(whereSeparator: \.isWhitespace).map { Word(text: String($0)) } }
+                return add(given + (given == Array(rest[start...]) ? added ?? [Word(text: "…", isOpen: true)] : []))
             }
+            if isHeredoc, !Self.readsText(name) { return }
             commands.append(Array(rest))
             return
         }
     }
+    private static func readsText(_ name: String) -> Bool { ["python", "node", "ruby", "perl", "osascript", "swift", "php", "deno", "bun"].contains(where: name.hasPrefix) }
     static func program(_ word: Word) -> String { word.text.split(separator: "/").last.map(String.init) ?? "" }
 }

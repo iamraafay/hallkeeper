@@ -55,25 +55,58 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
         guard let first = entry(pid)?.parent else { return nil }
         var next = first
         while let entry = entry(next) {
-            if Self.isClaudeCode(path(next)) { return entry.process }
+            if isClaudeCode(next) { return entry.process }
             next = entry.parent
         }
         return entry(first)?.process
     }
-    static func isClaudeCode(_ path: String) -> Bool { path.hasSuffix("/claude") || path.contains("/claude/versions/") }
+    private func isClaudeCode(_ pid: Int32) -> Bool {
+        let path = path(pid)
+        return Self.isClaudeCode(path) || path.hasSuffix("/node") && Self.isClaudeCode(script(pid))
+    }
+    /// An older one, installed with npm, is a script that runs in Node.
+    static func isClaudeCode(_ path: String) -> Bool { path.hasSuffix("/claude") || path.contains("/claude/versions/") || path.hasSuffix("/claude-code/cli.js") }
+    /// The first word after the program's own name.
+    private func script(_ pid: Int32) -> String {
+        var name = [CTL_KERN, KERN_PROCARGS2, pid], size = 0
+        guard sysctl(&name, 3, nil, &size, nil, 0) == 0, size > 4 else { return "" }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&name, 3, &bytes, &size, nil, 0) == 0, size > 4 else { return "" }
+        // A count, the program's path, zeros, and then the words.
+        let words = bytes[4..<size].split(separator: 0, maxSplits: 3).prefix(3)
+        return words.count == 3 ? String(decoding: words.last!, as: UTF8.self) : ""
+    }
 
     public func isOpen(_ session: Session) -> Bool { entry(session.pid)?.process == session }
 
     private func allBuilds(_ all: [Int32: Entry]) -> [Entry] { all.values.filter { path($0.process.pid).hasSuffix("/xcodebuild") } }
 
+    /// macOS can take minutes to say what a stuck program is. Nothing waits for that: meanwhile this is what was last known.
+    private let looking = DispatchQueue(label: "builds"), lock = NSLock()
+    private var last: [Int32: (session: Session, builds: Set<MacProcess>)] = [:], isLooking = false
+    static let patience = 0.5
+
     public func builds(of session: Session) -> Set<MacProcess> {
+        let known = { [self] in lock.withLock { last[session.pid].flatMap { $0.session == session ? $0.builds : nil } ?? [] } }
+        guard lock.withLock({ defer { isLooking = true }; return !isLooking }) else { return known() }
+        let done = DispatchSemaphore(value: 0)
+        looking.async { [self] in
+            let found = look(for: session)
+            lock.withLock { last = last.filter { isOpen($0.value.session) }; last[session.pid] = (session, found); isLooking = false }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + Self.patience)
+        return known()
+    }
+
+    private func look(for session: Session) -> Set<MacProcess> {
         let all = all()
         return Set(allBuilds(all).filter { build in
             var next = build.parent
             while let entry = all[next], next > 1 {
                 if entry.process == session { return true }
                 // Another session, started by this one, has turns of its own.
-                if Self.isClaudeCode(path(next)) { return false }
+                if isClaudeCode(next) { return false }
                 next = entry.parent
             }
             return false

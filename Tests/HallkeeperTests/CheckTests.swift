@@ -18,7 +18,7 @@ import XCTest
     }
 
     func testBuilds() {
-        for command in ["xcodebuild", "xcodebuild build", "/usr/bin/xcodebuild -scheme A", "xcrun xcodebuild test", "cd a && xcodebuild", "xcodebuild | xcbeautify", "(xcodebuild)", "{ xcodebuild; }", "if true; then xcodebuild; fi",
+        for command in ["xcodebuild", "xcodebuild build", "/usr/bin/xcodebuild -scheme A", "xcrun xcodebuild build-for-testing", "cd a && xcodebuild", "xcodebuild | xcbeautify", "(xcodebuild)", "{ xcodebuild; }", "if true; then xcodebuild; fi",
                         "FOO=1 BAR='a b' xcodebuild", "env FOO=1 xcodebuild", "env -u FOO xcodebuild", "nohup xcodebuild &", "time xcodebuild", "nice -n 5 xcodebuild", "timeout 60 xcodebuild", "gtimeout -k 5 60 xcodebuild", "caffeinate -i xcodebuild",
                         "bash -c 'xcodebuild build'", "zsh -lc \"cd a; xcodebuild\"", "echo $(xcodebuild build)", "echo \"`xcodebuild`\"", "x=$(xcodebuild)", "eval 'xcodebuild build'", "command xcodebuild", "exec xcodebuild", "DEVELOPER_DIR=/X xcodebuild",
                         "ls\nxcodebuild", "xcode\\\nbuild", "xcode'build'", "! xcodebuild", "echo scheme | xargs xcodebuild -scheme", "ls 2>&1 >/dev/null; xcodebuild", "ls &> a; xcodebuild", "cat <(xcodebuild)", "cat <<EOF\nx\nEOF\nxcodebuild",
@@ -28,13 +28,13 @@ import XCTest
     }
 
     func testBuildsWithASimulator() {
-        XCTAssertEqual(bash("xcodebuild test -destination 'platform=iOS Simulator,id=\(id)'"), [.turn, .simulator(id)])
-        XCTAssertEqual(bash("xcodebuild test -destination id=\(id)"), [.turn, .simulator(id)])
-        XCTAssertEqual(bash("xcodebuild test -destination \"platform=iOS Simulator, name=Long Name, OS=27.2\""), [.turn, .simulator("Long Name")])
-        XCTAssertEqual(bash("xcodebuild test -destination 'platform=iOS Simulator'"), [.turn, .unnamed])
-        XCTAssertEqual(bash("xcodebuild test -destination \"id=$ID\""), [.turn, .unnamed], "nobody knows yet which")
-        XCTAssertEqual(bash("ID=\(id); xcodebuild test -destination \"id=$ID\""), [.turn, .simulator(id)])
-        XCTAssertEqual(bash("xcodebuild test -destination id=\(id) -destination 'name=B'"), [.turn, .simulator(id), .simulator("B")])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination 'platform=iOS Simulator,id=\(id)'"), [.turn, .simulator(id)])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination id=\(id)"), [.turn, .simulator(id)])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination \"platform=iOS Simulator, name=Long Name, OS=27.2\""), [.turn, .simulator("Long Name")])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination 'platform=iOS Simulator'"), [.turn, .unnamed])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination \"id=$ID\""), [.turn, .unnamed], "nobody knows yet which")
+        XCTAssertEqual(bash("ID=\(id); xcodebuild test -parallel-testing-enabled NO -destination \"id=$ID\""), [.turn, .simulator(id)])
+        XCTAssertEqual(bash("xcodebuild test -parallel-testing-enabled NO -destination id=\(id) -destination 'name=B'"), [.turn, .simulator(id), .simulator("B")])
     }
 
     func testSimulators() {
@@ -48,6 +48,36 @@ import XCTest
         XCTAssertEqual(bash("xcrun simctl list -j | jq -r .id | xargs -n1 xcrun simctl boot"), [.unnamed])
         XCTAssertEqual(bash("xcrun simctl boot A && xcrun simctl install B a.app"), [.simulator("A"), .simulator("B")])
         XCTAssertEqual(bash("open -a Simulator"), [.unnamed]); XCTAssertEqual(bash("open -a Simulator --args -CurrentDeviceUDID \(id)"), [.simulator(id)])
+    }
+
+    /// Nobody makes or copies a simulator, in whatever way it is written.
+    func testMakingASimulator() {
+        for command in ["xcrun simctl create A com.example.type", "simctl clone A B", "/X/usr/bin/simctl create A", "xcrun simctl --set /tmp/x create A", "cd a && xcrun simctl create A || true", "ID=$(xcrun simctl create A t r)",
+                        "sh -c 'xcrun simctl create A'", "bash -lc \"cd a; xcrun simctl clone A B\"", "sh -c \"bash -c 'xcrun simctl create A'\"", "eval \"xcrun simctl create A\"", "sudo env A=1 nohup xcrun simctl create A &",
+                        "bash <<EOF\nxcrun simctl create A\nEOF", "sh -s <<'EOF'\nls\nxcrun simctl clone A B\nEOF\nls", "echo 'xcrun simctl create A' | sh", "printf 'ls\\nxcrun simctl create A\\n' | bash -s",
+                        "S='xcrun simctl'; $S create A", "verb=create; xcrun simctl $verb A", "cmd=(xcrun simctl create A); \"${cmd[@]}\"", "$(xcrun --find simctl) create A", "make() { xcrun simctl create \"$1\"; }; make A",
+                        "echo A | xargs -I{} xcrun simctl create {} t", "echo create A | xargs xcrun simctl", "find . -name a -exec xcrun simctl create {} t \\;", "python3 -c \"import subprocess; subprocess.run(['xcrun', 'simctl', 'create', 'A'])\"",
+                        "python3 - <<'EOF'\nsubprocess.run([\"xcrun\", \"simctl\", \"clone\", \"A\"])\nEOF", "osascript -e 'do shell script \"xcrun simctl create A\"'", "node -e 'x(\"xcrun simctl create A\")'",
+                        "idb create 'iPhone' 'iOS'", "maestro start-device --platform ios",
+                        "xcodebuild test -parallel-testing-enabled YES", "xcodebuild test -parallel-testing-enabled yes -destination 'name=A'", "xcodebuild test -parallel-testing-worker-count 2", "xcodebuild test -maximum-parallel-testing-workers 2",
+                        "xcodebuild test -parallel-testing-enabled $X", "sh -c 'xcodebuild test -parallel-testing-enabled YES'"] {
+            XCTAssertTrue(bash(command).contains(.making), "\(command): \(bash(command))")
+        }
+        for command in ["xcrun simctl $verb A", "cat a | xargs xcrun simctl", "run() { xcrun simctl \"$@\"; }; run create A", "xcodebuild $ARGS", "xcodebuild -quiet \"${args[@]}\""] {
+            XCTAssertTrue(bash(command).contains(.hidden), "\(command): \(bash(command))")
+        }
+        // Reading, and words that only look like it.
+        for command in ["xcrun simctl list", "xcrun simctl help create", "git clone https://example.com/simctl", "$GIT clone a", "echo 'xcrun simctl create A'", "echo 'xcrun simctl create A' | grep simctl", "grep -r 'simctl create' .", "echo ls | sh",
+                        "cat <<EOF\nxcrun simctl create A\nEOF", "cat <<EOF | grep a\nxcrun simctl create A\nEOF", "git commit -m 'Never run simctl create'", "python3 -c 'print(1)'", "find . -name simctl", "swift test", "npm create vite"] {
+            XCTAssertEqual(bash(command), [], command)
+        }
+    }
+
+    /// A project can ask for copies in its own settings, so tests have to say no.
+    func testTestsThatMayMakeCopies() {
+        XCTAssertEqual(bash("xcodebuild test"), [.turn, .copies]); XCTAssertEqual(bash("xcodebuild test-without-building -destination 'name=A'"), [.turn, .simulator("A"), .copies])
+        XCTAssertEqual(bash("xcodebuild -scheme test build"), [.turn]); XCTAssertEqual(bash("xcodebuild test -destination platform=macOS"), [.turn])
+        XCTAssertEqual(bash("xcodebuild test -scheme A -parallel-testing-enabled NO SYMROOT=$PWD/x"), [.turn])
     }
 
     func testOtherTools() {
@@ -81,10 +111,15 @@ import XCTest
         defer { door.close() }
         let a = scene.id("A"), me = Session(pid: getpid(), began: 1)
         let none = await reason(scene, "xcodebuild"), free = await reason(scene, "ls")
-        XCTAssertEqual(none, "Blocked: simulators and Xcode builds need a turn from Hallkeeper, and you have none.\nAsk for a turn first, with the simulators you need or none:\n  hallkeeper ask --role builder|ci|qa --project NAME [--story ID] [SIMULATOR ...]\n“hallkeeper help” says more.")
+        XCTAssertEqual(none, "Blocked: simulators and Xcode builds need a turn from Hallkeeper, and you have none.\nAsk for a turn first, with the simulators you need or none:\n  hallkeeper ask --role builder|ci|qa|product --project NAME [--story ID] [SIMULATOR ...]\n“hallkeeper help” says more.")
         XCTAssertNil(free)
+        let made = "Blocked: agents never create or copy a simulator, with or without a turn. Use one from Hallkeeper's list.\n“hallkeeper list” shows them. Then ask for a turn with the one you need:\n  hallkeeper ask --role builder|ci|qa|product --project NAME [--story ID] SIMULATOR\nIf none of them fits, tell the person you work for."
+        let before = await reason(scene, "xcrun simctl create C t")
+        XCTAssertEqual(before, made)
         try hall.ask(Agent(role: .qa, project: "Example"), for: ["A"], session: me)
         let (build, mine, named, others, unclear) = (await reason(scene, "xcodebuild build"), await reason(scene, "xcrun simctl launch '\(a)' x"), await reason(scene, "xcrun simctl launch a x"), await reason(scene, "xcrun simctl boot B"), await reason(scene, "xcrun simctl io booted screenshot x"))
+        let (during, copies) = (await reason(scene, "xcrun simctl clone A C"), await reason(scene, "xcodebuild test -destination name=A"))
+        XCTAssertEqual(during, made, "a turn changes nothing"); XCTAssertTrue(copies?.contains("-parallel-testing-enabled NO") == true, copies ?? "")
         XCTAssertNil(build); XCTAssertNil(mine); XCTAssertNil(named)
         XCTAssertEqual(others, "Blocked: “B” isn't part of your turn. Your turn has A (\(a)). For another one, give this turn back with “hallkeeper done” and ask again.")
         XCTAssertEqual(unclear, "Blocked: say which simulator, with its ID written out in the command. Your turn has A (\(a)).")

@@ -259,7 +259,7 @@ struct SettingsView: View {
             }
             Divider()
             Heading("Time for an agent’s turn")
-            ForEach([Role.ci, .builder, .qa], id: \.self) { role in
+            ForEach([Role.ci, .builder, .qa, .product], id: \.self) { role in
                 let minutes = hall.minutes(for: role)
                 HStack {
                     Text(role.title).frame(maxWidth: .infinity, alignment: .leading)

@@ -58,6 +58,18 @@ import XCTest
         XCTAssertEqual(scene.status("D"), .yours)
     }
 
+    /// Product tries builds like a Builder does, and is a role of its own.
+    func testProduct() async throws {
+        let scene = try await Scene(free), hall = scene.hall
+        try hall.ask(agent(.product), for: ["A"], session: session(1)); try hall.ask(agent(.builder), for: [], session: session(2))
+        try hall.ask(agent(.product, "Notes"), for: [], session: session(3)); try hall.ask(agent(.ci), for: [], session: session(4))
+        XCTAssertEqual(running(hall), ["Product, Example", "Builder, Example"])
+        XCTAssertEqual(line(hall), ["CI, Example", "Product, Notes"])
+        hall.finish(hall.state.turns[1], result: nil); hall.finish(hall.state.turns[1], result: nil)
+        XCTAssertEqual(running(hall), ["Product, Example"], "never two at once")
+        do { try await hall.reset("A", for: hall.state.turns[0]); XCTFail("only QA can") } catch { XCTAssertEqual(error.localizedDescription, "Only QA can reset a simulator.") }
+    }
+
     // 15
     func testWhoGoesFirst() async throws {
         let scene = try await Scene(free), hall = scene.hall
@@ -214,7 +226,7 @@ import XCTest
     // 19
     func testTimeRunsOutOnlyWhileAwake() async throws {
         let scene = try await Scene(free), hall = scene.hall
-        XCTAssertEqual(Role.allCases.map(hall.minutes), [30, 15, 60])
+        XCTAssertEqual(Role.allCases.map(hall.minutes), [30, 15, 60, 30])
         try hall.ask(agent(.ci), for: ["C"], session: session(1))
         try hall.ask(agent(.builder), for: [], session: session(2))
         scene.clock.pass(minutes: 14.9); scene.clock.sleep(minutes: 600)

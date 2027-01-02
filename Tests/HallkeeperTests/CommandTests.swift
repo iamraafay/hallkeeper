@@ -118,14 +118,14 @@ import XCTest
     func testWhatItDoesntUnderstand() async throws {
         try await open()
         for (words, says) in [(["jump"], "There is no “jump”."), (["told", "1"], "There is no “told”."), (["holding"], "There is no “holding”."), (["ask"], "Say who you are with --role and --project."),
-                              (["ask", "--role", "boss", "--project", "P"], "The role is builder, ci or qa."), (["ask", "--role"], "--role needs a value."), (["ask", "--role", "--project", "P"], "--role needs a value."),
+                              (["ask", "--role", "boss", "--project", "P"], "The role is builder, ci, qa or product."), (["ask", "--role"], "--role needs a value."), (["ask", "--role", "--project", "P"], "--role needs a value."),
                               (["restart"], "Name one simulator."), (["restart", "Long", "Name"], "Name one simulator."), (["done", "now"], "“done” takes no name."), (["leave", "--passed"], "“leave” doesn't know --passed.")] {
             guard case .failure(let problem) = Command.parse(words) else { XCTFail("\(words)"); continue }
             XCTAssertTrue(problem.text.hasPrefix(says), "\(words): \(problem.text)")
         }
         let help = await type("help"), nothing = await type(), wrong = await type("jump")
         XCTAssertEqual(help.exit, .done); XCTAssertEqual(nothing.text, help.text); XCTAssertEqual(wrong.exit, .misused)
-        XCTAssertTrue(help.text.contains("hallkeeper ask --role builder|ci|qa --project NAME"))
+        XCTAssertTrue(help.text.contains("hallkeeper ask --role builder|ci|qa|product --project NAME"))
     }
 
     // 34

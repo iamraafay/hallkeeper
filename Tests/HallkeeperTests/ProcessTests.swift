@@ -106,8 +106,21 @@ final class ProcessTests: XCTestCase {
         XCTAssertEqual(left, [])
     }
 
+    /// Installed with npm, it is a script that Node runs.
+    func testClaudeCodeInNode() async throws {
+        let node = try program("node"), xcodebuild = try program("xcodebuild")
+        try FileManager.default.linkItem(atPath: try program("other"), toPath: folder.appendingPathComponent("claude").path)
+        // The first word is the script's name, and this made-up Node starts it as a program.
+        let first = try start([node, folder.appendingPathComponent("claude").path, ",", xcodebuild]), second = try start([node, xcodebuild])
+        let build = try await wait(for: 1, buildsOf: first).first!, other = try await wait(for: 1, buildsOf: second).first!
+        XCTAssertEqual(processes.session(of: build.pid), try session(first))
+        // Anything else that runs in Node isn't one, so a session above it counts, if there is one.
+        let above = processes.session(of: getpid()), isInClaude = processes.session(of: second.processIdentifier) == above
+        XCTAssertEqual(processes.session(of: other.pid), isInClaude ? above : try session(second))
+    }
+
     func testWhatCountsAsClaudeCode() {
-        for path in ["/Users/me/.local/bin/claude", "/Users/me/.local/share/claude/versions/2.1.357"] { XCTAssertTrue(MacProcesses.isClaudeCode(path), path) }
+        for path in ["/Users/me/.local/bin/claude", "/Users/me/.local/share/claude/versions/2.1.357", "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"] { XCTAssertTrue(MacProcesses.isClaudeCode(path), path) }
         for path in ["/Applications/Claude.app/Contents/MacOS/Claude", "/bin/zsh", "/Users/me/claude/notes/run"] { XCTAssertFalse(MacProcesses.isClaudeCode(path), path) }
     }
 }

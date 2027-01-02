@@ -16,7 +16,7 @@ public struct Command {
         """
         Hallkeeper gives agents turns with this Mac's simulators and Xcode builds.
 
-          \(me) ask --role builder|ci|qa --project NAME [--story ID] [SIMULATOR ...]
+          \(me) ask --role builder|ci|qa|product --project NAME [--story ID] [SIMULATOR ...]
 
         Name the simulators you need, or none if you only build. You get all of them or wait in line.
 
@@ -29,7 +29,7 @@ public struct Command {
           add SIMULATOR      Put one that is already on this Mac on the list. Use its name or ID.
           remove SIMULATOR   Take one off the list. It isn't deleted.
 
-        Hallkeeper starts your simulators and shuts them down. Use them by the ID you are given.
+        Never create or copy a simulator. Hallkeeper starts yours and shuts them down. Use them by the ID you are given.
         A turn ends when you give it back, when its time is up, or when your session closes.
         With more than one turn in a session, say which with --role, --project and --story.
 
@@ -83,7 +83,7 @@ public struct Command {
             default: question.names.append(next)
             }
         }
-        if let role = question.role, !["builder", "ci", "qa"].contains(role) { return .failure(Problem(text: "The role is builder, ci or qa.")) }
+        if let role = question.role, !["builder", "ci", "qa", "product"].contains(role) { return .failure(Problem(text: "The role is builder, ci, qa or product.")) }
         if question.story != nil || question.role != nil || question.project != nil || action == .ask, question.role == nil || question.project == nil {
             return .failure(Problem(text: "Say who you are with --role and --project."))
         }
