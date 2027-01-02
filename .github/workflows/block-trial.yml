@@ -11,8 +11,11 @@ jobs:
   probe:
     name: Which ways see every simulator command
     runs-on: xcode-27
-    timeout-minutes: 30
+    strategy:
+      matrix:
+        load: [quiet, busy]
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: Trial/block/track.sh 2>&1
+      - run: Trial/block/track.sh ${{ matrix.load }} 2>&1
         shell: bash --noprofile --norc {0}

@@ -11,26 +11,17 @@ device=$(DEVELOPER_DIR=$real xcrun simctl list devices available -j | python3 -c
 d=json.load(sys.stdin)["devices"]
 print([x["udid"] for k in sorted(d) if "iOS-27" in k for x in d[k] if "iPhone" in x["name"]][-1])'); echo "simulator: $device"
 
-say "Stand-ins that only write down"
-cat > $T/standin <<'S'
-#!/bin/bash
-tool=${0##*/}; up=$PPID; from=""; while [ "$up" -gt 1 ] 2>/dev/null; do set_=$(ps -o ppid=,comm= -p $up); read -r next name <<<"$set_"; from="$from>${name##*/}"; up=$next; done
-echo "$tool|$(date +%T)|$tool $*|folder=$PWD|marker=${CLAUDECODE:-0}|from=$from" >> /tmp/track/calls.log
-DEVELOPER_DIR=REAL exec "REAL/usr/bin/$tool" "$@"
-S
-sed -i '' "s#REAL#$real#g" $T/standin
-sudo mkdir -p $fake/usr/bin
-for one in "$real"/*; do [ "${one##*/}" = usr ] || sudo ln -s "$one" $fake/; done
-for one in "$real"/usr/*; do [ "${one##*/}" = bin ] || sudo ln -s "$one" $fake/usr/; done
-for one in "$real"/usr/bin/*; do case ${one##*/} in simctl|xcodebuild) sudo cp $T/standin "$fake/usr/bin/${one##*/}"; sudo chmod 755 "$fake/usr/bin/${one##*/}";; *) sudo ln -s "$one" $fake/usr/bin/;; esac; done
-sudo xcode-select -s $fake; echo "xcode-select: exit $?, now $(xcode-select -p)"
+sudo xcode-select -s $real
+if [ "$1" = busy ]; then say "The Mac is kept busy meanwhile"; for i in $(seq 1 $(( $(sysctl -n hw.ncpu) * 2 ))); do (while :; do :; done) & busy="$busy $!"; done; fi
 
 say "Start every way of watching"
 $T/track 400 5 > $T/fast.log & fast=$!
+$T/track 400 20 > $T/twenty.log & twenty=$!
 $T/track 400 50 > $T/slow.log & slow=$!
 $T/track 400 1000 > $T/second.log & second=$!
-log stream --level debug --style compact --predicate 'process == "simctl" OR process == "xcodebuild" OR process == "com.apple.CoreSimulator.CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' > $T/unified.log 2>&1 & unified=$!
-sudo sh -c "eslogger exec > $T/es.log 2> $T/es.err" & sleep 4
+log stream --level info --style compact --predicate 'process == "simctl" OR process == "xcodebuild" OR process == "com.apple.CoreSimulator.CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' > $T/unified.log 2>&1 & unified=$!
+# It leaves out everything in its own process group, so it gets one of its own.
+sudo python3 -c "import os; os.setsid(); os.dup2(os.open('$T/es.log', 577, 0o644), 1); os.dup2(os.open('$T/es.err', 577, 0o644), 2); os.execvp('eslogger', ['eslogger', 'exec'])" & sleep 4
 csl=~/Library/Logs/CoreSimulator/CoreSimulator.log; ls -la ~/Library/Logs/CoreSimulator 2>&1 | head; wc -l $csl 2>/dev/null
 
 # Every command carries a tag, so each way of watching can be checked for it. All of them end at once: the app doesn't exist.
@@ -48,20 +39,19 @@ for i in $(seq -w 1 $N); do
   CLAUDECODE=1 $agent "(nohup sh -c 'sleep 0.5; $real/usr/bin/$(what orphan$i)' >/dev/null 2>&1 &)"
   CLAUDECODE=1 $agent "$real/usr/bin/xcodebuild -version -scheme tag.build$i" >/dev/null 2>&1
 done; sleep 2
-echo "20 at the same moment"; for i in $(seq -w 1 $N); do "$real/usr/bin/simctl" get_app_container $device tag.burst$i >/dev/null 2>&1 & jobs_="$jobs_ $!"; done; wait $jobs_
+echo "a tagged call answers: $(xcrun $(what none) 2>&1 | head -2 | tr "\n" " " | cut -c1-200)"; echo "20 at the same moment"; for i in $(seq -w 1 $N); do "$real/usr/bin/simctl" get_app_container $device tag.burst$i >/dev/null 2>&1 & jobs_="$jobs_ $!"; done; wait $jobs_
 "$real/usr/bin/simctl" boot $device; "$real/usr/bin/simctl" shutdown $device; sleep 3
-kill $fast $slow $second $unified; sudo pkill eslogger; sleep 1
+kill $fast $twenty $slow $second $unified; sudo pkill eslogger; sleep 1; [ -n "$busy" ] && kill $busy
 
 say "Caught, out of $N each"
-printf '%-34s %8s %8s %8s %8s %8s %8s %8s\n' "" stand-in 5ms 50ms 1s unified simlog eslogger
+printf '%-34s %8s %8s %8s %8s %8s %8s %8s\n' "" 5ms 20ms 50ms 1s unified simlog eslogger
 for kind in person agent script fullpath devdir python orphan build burst; do
-  row=""; for f in calls.log fast.log slow.log second.log unified.log SIM es.log; do [ $f = SIM ] && p=$csl || p=$T/$f; row="$row $(printf '%8s' "$(grep -ao "tag\.$kind[0-9]*" "$p" 2>/dev/null | sort -u | grep -c .)")"; done; printf '%-34s%s\n' "$kind" "$row"
+  row=""; for f in fast.log twenty.log slow.log second.log unified.log SIM es.log; do [ $f = SIM ] && p=$csl || p=$T/$f; row="$row $(printf '%8s' "$(grep -av '^xcrun' "$p" 2>/dev/null | grep -ao "tag\.$kind[0-9]*" | sort -u | grep -c .)")"; done; printf '%-34s%s\n' "$kind" "$row"
 done
 say "What each one knows"
-for kind in agent script fullpath orphan build; do grep -a "tag.${kind}07" $T/fast.log | tail -1 | cut -c1-420; done; echo; grep -a tag.script07 $T/calls.log | cut -c1-420
-echo "-- unified log"; wc -l < $T/unified.log; grep -a tag. $T/unified.log | head -4 | cut -c1-400; echo ...; grep -ai "boot" $T/unified.log | head -6 | cut -c1-300
+for kind in agent script fullpath orphan build; do grep -a "tag.${kind}07" $T/fast.log | tail -1 | cut -c1-420; done; grep -a "simctl.* boot \|simctl.* shutdown " $T/fast.log | cut -c1-300
+echo "-- unified log"; wc -l < $T/unified.log; grep -a "tag\." $T/unified.log | head -4 | cut -c1-400; echo ...; grep -ai "boot" $T/unified.log | head -6 | cut -c1-300
 echo "-- CoreSimulator's own log"; tail -400 $csl 2>/dev/null | grep -ai "tag\.\|boot" | head -6 | cut -c1-400
-echo "-- eslogger"; wc -l < $T/es.log; head -2 $T/es.err
-say "Cost"; cat > /dev/null; for f in 5:fast 50:slow 1000:second; do echo "every ${f%%:*} ms:"; done
-for ms in 5 20 50; do $T/track 10 $ms | grep END; done; ps -u $(id -u) | wc -l
-say "Putting it back"; sudo xcode-select -s "$before"; xcode-select -p; sudo rm -rf /Library/HallkeeperTrial
+echo "-- eslogger"; wc -l < $T/es.log; head -2 $T/es.err; grep -a tag.script07 $T/es.log | tail -1 | cut -c1-1500
+say "Cost"; for ms in 5 20 50; do echo "every $ms ms: $($T/track 5 $ms | grep END)"; done; echo "processes of this user: $(ps -u $(id -u) | wc -l)"
+sudo xcode-select -s "$before"
