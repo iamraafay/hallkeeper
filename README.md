@@ -91,7 +91,8 @@ Creating, copying, deleting or renaming a simulator is always refused, with or w
 
 What it can't do:
 
-- It reads the command, not what a script does. An agent that runs `./test.sh`, where that script calls `xcodebuild`, isn't stopped. Tests started inside Xcode can still make copies, if the project asks for them.
+- It reads the command, not what a script does. An agent that runs `./test.sh`, `make test` or `npm run ios`, where that calls `xcodebuild`, isn't stopped. The same goes for a script from a file or the web that is piped to a shell, for commands kept for later with `at` or `cron`, and for text that is changed on its way, such as with `base64`. Tests started inside Xcode can still make copies, if the project asks for them.
+- It knows the usual forms of fastlane, Flutter, React Native, Expo, Capacitor, Cordova, Detox, Tuist, Carthage, CocoaPods and EAS. Of fastlane it sees only the lane's name: `fastlane test` or `fastlane ios build` need a turn, and `fastlane beta` passes, whatever it does. When such a tool picks a simulator without naming it, Hallkeeper may not notice, and it can't keep fastlane from making copies.
 - It covers Claude Code in the Terminal. Some tools of the Claude desktop app may slip past it.
 - Anyone who can edit the project's settings can turn it off. It keeps agents orderly, not out.
 
@@ -103,7 +104,15 @@ If the project's agents run in Claude Code's sandbox, the command can't reach Ha
 
 ### What Hallkeeper stops when a turn ends
 
-Only `xcodebuild` processes that the agent's own session started after its turn began, and what those started. Before each stop it checks again that it is still the same process. It never touches Xcode itself, a build you started, or another session's. When it can't be sure whose a build is, such as with two turns in one session, it leaves it running and says so in the menu.
+Only `xcodebuild` processes that the agent's own session started after its turn began, and what those started. That includes one that its shell left behind, as with `xcodebuild … &`: macOS remembers who started a process and in which group, also when the shell is gone. Before each stop, Hallkeeper checks again that it is still the same process. It never touches Xcode itself, a build you started, or another session's.
+
+When it can't be sure whose a build is, it leaves it running, names it in the menu, and tells the agent that it may still be running. That happens with:
+
+- two turns in one session, or a second session started inside a command of the first;
+- a build inside tmux or screen, which serve whoever connects to them;
+- a build that was left behind just when Hallkeeper itself was closed or started again.
+
+It doesn't see builds that an app such as Terminal or Xcode started, or builds of another user, such as with `sudo`. So it can't name them either.
 
 ### Who can use the command
 

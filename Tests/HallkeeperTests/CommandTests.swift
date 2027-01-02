@@ -90,7 +90,7 @@ import XCTest
         scene.clock.pass(minutes: 31)
         await eventually("over") { scene.hall.state.turns.isEmpty }
         let wait = await type("wait"), again = await type("wait")
-        XCTAssertEqual(wait.text, "Your turn ended because its 30 minutes ran out. Its builds were stopped.\nYou have no turn and no place in line.")
+        XCTAssertEqual(wait.text, "Your turn ended because its 30 minutes ran out. Hallkeeper is stopping its builds.\nYou have no turn and no place in line.")
         XCTAssertEqual(again.text, "You have no turn and no place in line.")
     }
 

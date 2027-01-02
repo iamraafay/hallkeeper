@@ -22,6 +22,7 @@ final class ProcessTests: XCTestCase {
     private func program(_ name: String) throws -> String {
         let source = folder.appendingPathComponent("source.c"), file = folder.appendingPathComponent(name)
         // With words it starts them as a program of its own and waits. Without, it sleeps. "stubborn" ignores a polite stop.
+        // "pause" waits a second first. "own" gives the next one a group of its own, as Claude Code does.
         try Data("""
         #include <signal.h>
         #include <spawn.h>
@@ -29,8 +30,12 @@ final class ProcessTests: XCTestCase {
         #include <unistd.h>
         #include <sys/wait.h>
         extern char **environ;
-        int main(int n, char **a) { int i = 1; if (i < n && !strcmp(a[i], "stubborn")) { signal(SIGTERM, SIG_IGN); i++; }
-          while (i < n) { int e = i; while (e < n && strcmp(a[e], ",")) e++; if (e < n) a[e] = 0; pid_t p; posix_spawn(&p, a[i], 0, 0, a + i, environ); i = e + 1; if (i < n && !strcmp(a[i], "leave")) { sleep(3); return 0; } }
+        // Clears away what ended, as a real one does.
+        static void clear(int s) { (void)s; while (waitpid(-1, 0, WNOHANG) > 0); }
+        int main(int n, char **a) { signal(SIGCHLD, clear); int i = 1; if (i < n && !strcmp(a[i], "stubborn")) { signal(SIGTERM, SIG_IGN); i++; }
+          posix_spawnattr_t t; posix_spawnattr_init(&t);
+          while (i < n) { if (!strcmp(a[i], "pause")) { sleep(1); i++; continue; } if (!strcmp(a[i], "own")) { posix_spawnattr_setflags(&t, POSIX_SPAWN_SETSID); i++; continue; }
+            int e = i; while (e < n && strcmp(a[e], ",")) e++; if (e < n) a[e] = 0; pid_t p; posix_spawn(&p, a[i], 0, &t, a + i, environ); i = e + 1; if (i < n && !strcmp(a[i], "leave")) { sleep(3); return 0; } }
           for (;;) sleep(60); }
         """.utf8).write(to: source)
         let compile = Process()
@@ -100,10 +105,55 @@ final class ProcessTests: XCTestCase {
         let build = try await wait(for: 1, buildsOf: first).first!, one = try session(first)
         XCTAssertTrue(processes.isOpen(one))
         first.waitUntilExit()
-        XCTAssertFalse(processes.isOpen(one)); XCTAssertEqual(processes.builds(of: one), [])
-        XCTAssertTrue(processes.strayBuilds().contains(build))
-        let left = await processes.stop([build])
-        XCTAssertEqual(left, [])
+        XCTAssertFalse(processes.isOpen(one)); XCTAssertEqual(processes.builds(of: one), [build], "macOS still knows who started it")
+        let left = await processes.strayBuilds(since: build.began)
+        XCTAssertTrue(left.contains(build))
+        let stuck = await processes.stop([build])
+        XCTAssertEqual(stuck, [])
+    }
+
+    /// The command of a session ends with "&", so its shell is gone at once and the build goes on by itself.
+    func testABuildItsShellLeftBehind() async throws {
+        let claude = try program("claude"), xcodebuild = try program("xcodebuild")
+        for command in ["'\(xcodebuild)' &", "nohup '\(xcodebuild)' >/dev/null 2>&1 &", "(sh -c \"cd /; '\(xcodebuild)' & sleep 0.1\" &)", "sleep 1.5; '\(xcodebuild)' &"] {
+            let first = try start([claude, "pause", "own", "/bin/sh", "-c", command]), second = try start([claude, "pause", "own", "/bin/sh", "-c", command])
+            // Nobody's session: this is how a person could leave one.
+            let person = try start(["/bin/sh", "-c", "'\(xcodebuild)' &"])
+            let (one, two) = (try session(first), try session(second))
+            _ = processes.builds(of: one); _ = processes.builds(of: two)
+            // The app looks once a second at most, so macOS has to say when the shell began.
+            try await Task.sleep(for: .seconds(2))
+            let mine = try await wait(for: 1, buildsOf: first), theirs = try await wait(for: 1, buildsOf: second)
+            person.waitUntilExit()
+            for _ in 0..<100 where !(await strays(one)).isSuperset(of: mine.union(theirs)) { try await Task.sleep(for: .milliseconds(50)) }
+            let left = await strays(one), persons = left.subtracting(mine).subtracting(theirs)
+            XCTAssertTrue(left.isSuperset(of: mine.union(theirs)), "\(command): their shells are gone"); XCTAssertEqual(persons.count, 1, command)
+            XCTAssertTrue(mine.isDisjoint(with: theirs))
+            let stuck = await processes.stop(processes.builds(of: one))
+            XCTAssertEqual(stuck, []); XCTAssertFalse(processes.isOpen(mine.first!)); XCTAssertTrue(processes.isOpen(theirs.first!) && processes.isOpen(persons.first!) && processes.isOpen(one), command)
+            _ = await processes.stop(theirs.union(persons))
+            first.terminate(); second.terminate()
+        }
+    }
+    /// Those of this test, without anything else on this Mac.
+    private func strays(_ session: Session) async -> Set<MacProcess> {
+        let here = Set(processes.allBuilds().filter { $0.path.contains(folder.lastPathComponent) }.map(\.process))
+        return await processes.strayBuilds(since: session.began - 5).intersection(here)
+    }
+
+    /// In these, a build may be somebody else's, so it is never taken for the session's.
+    func testALeftBuildThatMayBeSomebodyElses() async throws {
+        let claude = try program("claude"), xcodebuild = try program("xcodebuild"), tmux = try program("tmux")
+        // A second session inside a command of the first one, in the same group, and a program that serves many.
+        for command in ["'\(claude)' pause /bin/sh -c \"'\(xcodebuild)' &\"", "'\(tmux)' '\(xcodebuild)' &"] {
+            let first = try start([claude, "pause", "own", "/bin/sh", "-c", command]), one = try session(first)
+            _ = processes.builds(of: one)
+            for _ in 0..<100 where (await strays(one)).isEmpty { _ = processes.builds(of: one); try await Task.sleep(for: .milliseconds(50)) }
+            let left = await strays(one)
+            XCTAssertEqual(left.count, 1, command); XCTAssertEqual(processes.builds(of: one), [], command)
+            _ = await processes.stop(left)
+            first.terminate()
+        }
     }
 
     /// Installed with npm, it is a script that Node runs.
