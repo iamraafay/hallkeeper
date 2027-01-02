@@ -4,6 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The release tag is this with a v in front.
+version=0.1.0
+
 name="Hallkeeper" configuration=release id=com.raafay.hallkeeper
 case "${1:-}" in
   "") ;;
@@ -28,7 +31,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>Hallkeeper</string>
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>HallkeeperCommit</key><string>$commit</string>
   <key>LSMinimumSystemVersion</key><string>27.0</string>
