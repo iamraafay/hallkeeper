@@ -45,7 +45,8 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
     }
     private func path(_ pid: Int32) -> String {
         var bytes = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        return String(decoding: bytes.prefix(Int(max(0, proc_pidpath(pid, &bytes, UInt32(bytes.count))))), as: UTF8.self)
+        let count = proc_pidpath(pid, &bytes, UInt32(bytes.count))
+        return String(decoding: bytes.prefix(Int(max(0, count))), as: UTF8.self)
     }
 
     /// Claude Code runs each command in a shell of its own, so the session is Claude Code itself.
@@ -78,6 +79,9 @@ public final class MacProcesses: ProcessHost, @unchecked Sendable {
             return false
         }.map(\.process))
     }
+
+    func allBuilds() -> [(process: MacProcess, path: String)] { allBuilds(all()).map { ($0.process, path($0.process.pid)) } }
+    func children(of pid: Int32) -> Set<MacProcess> { Set(all().values.filter { $0.parent == pid }.map(\.process)) }
 
     public func strayBuilds() -> Set<MacProcess> { Set(allBuilds(all()).filter { $0.parent == 1 }.map(\.process)) }
 
