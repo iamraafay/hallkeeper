@@ -52,7 +52,13 @@ Look for the key in the menu bar. To quit, use the button at the bottom of Setti
 scripts/check.sh
 ```
 
-This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator. Some tests open real windows for a few seconds.
+This runs every test, builds the app, and checks that the test hooks below aren't in it. It starts no simulator and shows nothing on the Mac's screen: the tests draw the real panel and windows without opening them, and fail if one shows.
+
+Five tests check where macOS puts the panel, the windows and the question before taking over. They show windows and a second key in the menu bar for about a minute, so they only run when you ask for them:
+
+```bash
+HALLKEEPER_ON_SCREEN=1 swift test --filter OnScreenTests
+```
 
 Five more tests need a real simulator, so they only run when you name one. It must be shut down and free to use. The first test starts it, opens a page of its own in Safari, and shuts it down, twice. The page says what reaches it, so each tap, swipe, key, turn, screenshot and Home press has to prove that it arrived. Leave Xcode's Device Hub open for one run, because it changes how simulators take input.
 

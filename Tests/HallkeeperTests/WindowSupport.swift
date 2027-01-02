@@ -49,6 +49,10 @@ extension XCTestCase {
 
     /// One of our own windows, and nothing else on the screen.
     @MainActor func capture(_ window: NSWindow?) -> CGImage? {
+        if let window, !window.isVisible, let view = window.contentView, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: image)
+            return image.cgImage
+        }
         typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
         guard let window, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
         return unsafeBitCast(symbol, to: Capture.self)(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue()
@@ -63,8 +67,18 @@ extension XCTestCase {
     @MainActor func mouse(_ type: NSEvent.EventType, at place: CGPoint, in view: NSView) {
         let event = NSEvent.mouseEvent(with: type, location: view.convert(place, to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                        windowNumber: view.window!.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-        view.window!.sendEvent(event)
+        // macOS brings no mouse events to a window that isn't shown, so find the view under it the same way.
+        guard let window = view.window, !window.isVisible, let content = window.contentView else { view.window!.sendEvent(event); return }
+        let found = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+        // A drag and its end go to where it began, as on the screen.
+        if type == .leftMouseDown { Self.pressed = found; window.makeFirstResponder(found) }
+        switch type {
+        case .leftMouseDown: found?.mouseDown(with: event)
+        case .leftMouseDragged: Self.pressed?.mouseDragged(with: event)
+        default: Self.pressed?.mouseUp(with: event)
+        }
     }
+    @MainActor private static weak var pressed: NSView?
     @MainActor func key(_ type: NSEvent.EventType, _ code: UInt16, _ characters: String = "", _ flags: NSEvent.ModifierFlags = [], in view: NSView) {
         let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                      windowNumber: view.window!.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
