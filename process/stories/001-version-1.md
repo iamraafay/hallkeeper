@@ -84,7 +84,7 @@ Raafay opens the page on an iPhone and sees two simulators live, labelled “QA,
 19. **Time limits.** CI gets 15 minutes, Builder 30 and QA 60. At the limit, the turn ends. Time the Mac spends asleep doesn’t count. Raafay can change the limits in Settings, 5 minutes at a time and never below 5, and a change also applies to running turns.
 20. **Crashed agents.** If an agent’s session is closed, quits or crashes, its turn or its place in line ends within a minute, not counting sleep. If the session is open but stuck, the time limit ends the turn.
 21. **The agent is told.** An agent whose turn or place was ended learns that, and why, the next time it uses the command.
-22. **Skipping the line is blocked.** In a Claude Code project that uses the app, a direct command to start a simulator or an Xcode build without a turn, or on a simulator outside its turn, is refused, with a note on how to ask for one. Every Xcode build needs a turn, even one that uses no simulator.
+22. **Skipping the line is blocked.** In a Claude Code project that uses the app, a direct command to start a simulator or an Xcode build without a turn, or on a simulator outside its turn, is refused, with a note on how to ask for one. Every Xcode build needs a turn, even one that uses no simulator. A command that creates or copies a simulator is always refused, with or without a turn: agents ask for one from the list. (Added by Raafay on 2027-01-01.)
 23. **Agents have a short list of actions.** They can ask for a turn, leave the line, give a turn back, restart a simulator they hold, see the list, and add or remove simulators on it. QA can also reset a simulator it holds. Nothing else.
 
 ### Looking after simulators
