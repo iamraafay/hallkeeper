@@ -28,7 +28,7 @@ import XCTest
         guard let id = environment["HALLKEEPER_SIMULATOR"] else { throw XCTSkip("Set HALLKEEPER_SIMULATOR to a simulator's ID to run this.") }
         let wait = environment["HALLKEEPER_WAIT"].flatMap(Double.init) ?? 5
         NSApplication.shared.setActivationPolicy(.accessory)
-        staysBehind = true
+        staysBehind = true; staysHidden = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let host = XcodeHost(only: [id])
@@ -82,7 +82,7 @@ import XCTest
     /// phone: its own Safari opens the page, and a finger there controls a made-up simulator.
     func testRealPhonePage() async throws {
         guard let id = ProcessInfo.processInfo.environment["HALLKEEPER_SIMULATOR"] else { throw XCTSkip("Set HALLKEEPER_SIMULATOR to a simulator's ID to run this.") }
-        staysBehind = true
+        staysBehind = true; staysHidden = true
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder))

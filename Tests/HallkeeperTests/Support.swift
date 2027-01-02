@@ -53,6 +53,7 @@ final class FakeProcesses: ProcessHost, @unchecked Sendable {
 
     init(_ json: String = Scene.standard) async throws {
         host.delay = .zero
+        OnScreen.forbid()
         hall = try Hall(host: host, clock: clock, processes: processes, storage: Storage(folder: folder))
         try load(json)
         await hall.refresh()
@@ -68,6 +69,11 @@ final class FakeProcesses: ProcessHost, @unchecked Sendable {
     var port: UInt16 = 0
     lazy var phones = openPhones()
     func openPhones() -> Phones { Phones(hall: hall, folder: folder, screenshotFolder: folder, port: port) { [weak self] in self?.tailscale ?? .off } }
+
+    /// Waits while the app looks again and again, as it does every second.
+    func keepsUp(_ what: String, _ other: Hall? = nil, file: StaticString = #filePath, line: UInt = #line, _ check: () async throws -> Bool) async rethrows {
+        try await eventually(what, file: file, line: line) { await (other ?? hall).refresh(); return try await check() }
+    }
 
     /// The app closing and opening again.
     func reopen() throws -> Hall { try Hall(host: host, clock: clock, processes: processes, storage: Storage(folder: folder)) }

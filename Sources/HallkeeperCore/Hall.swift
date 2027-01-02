@@ -474,7 +474,7 @@ import Observation
         if let lost = state.list.firstIndex(where: { $0.isLost == true && Self.same($0.name, simulator.name) }) {
             if let reason = whyBusy(state.list[lost].id) { throw HallError("The earlier \(simulator.name) is still on the list, and \(reason).") }
             state.list[lost] = ListedSimulator(id: id, name: simulator.name, ciProject: state.list[lost].ciProject)
-            log("added", "You added the new \(simulator.name) to the list, in place of the earlier one.", [simulator.name])
+            log("added", "\(agent?.title ?? "You") added the new \(simulator.name) to the list, in place of the earlier one.", [simulator.name], agent: agent)
             return changed()
         }
         guard !state.list.contains(where: { Self.same($0.name, simulator.name) }) else {

@@ -36,6 +36,7 @@ import XCTest
         if windows != nil { window?.close() }; phone?.close(); tablet?.close(); scene?.phones.turn(on: false)
         await settle(0.3)
         windows = nil; phone = nil; tablet = nil; scene = nil
+        OnScreen.assertNothing()
     }
 
     private func presses() -> [(name: String, press: () async -> Void)] {

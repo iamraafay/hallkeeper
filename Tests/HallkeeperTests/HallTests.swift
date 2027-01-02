@@ -166,7 +166,7 @@ import XCTest
         await eventually("A is freed") { scene.status("A") == .free }
         XCTAssertEqual(scene.status("B"), .yours)
         XCTAssertEqual(hall.record.last?.text, "A was shut down after 15 minutes without input.")
-        XCTAssertEqual(hall.state.turns.count, 3)
+        XCTAssertEqual(hall.state.turns.map(\.id), ["qa", "build"], "CI's own 9 minutes are over")
     }
 
     func testReopeningKeepsYoursAndTimeKeepsCounting() async throws {
@@ -179,8 +179,7 @@ import XCTest
         XCTAssertEqual(again.state.turns.count, 3)
         scene.clock.pass(minutes: 11)
         let late = try scene.reopen()
-        await late.refresh()
-        await eventually("freed on opening") { late.status(of: scene.id("A")) == .free }
+        await scene.keepsUp("freed on opening", late) { late.status(of: scene.id("A")) == .free }
     }
 
     func testRestartingTheMacClearsTurnsAndKeepsTheRecord() async throws {
@@ -190,7 +189,8 @@ import XCTest
         let again = try scene.reopen()
         XCTAssertTrue(again.state.holds.isEmpty && again.state.turns.isEmpty && again.state.waiting.isEmpty)
         XCTAssertEqual(again.state.list.count, 6)
-        XCTAssertEqual(again.record.map(\.text), ["You started A.", "The Mac restarted, so A is no longer yours."])
+        XCTAssertEqual(again.record.filter { $0.agent == nil }.map(\.text), ["You started A.", "The Mac restarted, so A is no longer yours."])
+        XCTAssertEqual(again.record.compactMap(\.agent?.title), ["QA, Example", "CI, Notes", "Builder, Example", "QA, Notes", "Builder, Notes"])
     }
 
     func testOneShutDownElsewhereStaysYoursAndCanStartAgain() async throws {

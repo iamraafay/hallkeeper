@@ -96,12 +96,17 @@ extension Hall {
                         endsAwake: clock.awake + Double(minutes(for: request.agent.role)) * 60, session: request.session, began: processes.now)
         state.waiting.removeAll { $0.id == request.id }
         state.turns.append(turn)
+        // Taken before anything else can happen, so nobody can slip in between.
+        starting.formUnion(turn.simulators)
         let names = turn.simulators.map(name(of:))
         log("started", "\(turn.agent.title) began its turn\(names.isEmpty ? "" : " with \(Self.join(names))").", names, agent: turn.agent)
         changed()
         for id in turn.simulators {
             Task {
-                do { try await run(id, in: turn) { try await host.start(id) } } catch {
+                starting.remove(id)
+                // It may be over already, or have lost this one.
+                guard state.turns.contains(where: { $0.id == turn.id && $0.simulators.contains(id) }) else { return await finishLeaving(id) }
+                do { try await run(id) { try await host.start(id) } } catch {
                     guard state.turns.contains(where: { $0.id == turn.id }) else { return }
                     tell(turn.agent, turn.session, error.localizedDescription + " You still have it. Use “restart” to try again.")
                     changed()
@@ -112,8 +117,8 @@ extension Hall {
 
     // MARK: An agent's simulators
 
-    /// Does something slow with a simulator of this turn. If the turn ends meanwhile, `finishLeaving` shuts it down afterwards.
-    private func run(_ id: String, in turn: Turn, _ work: () async throws -> Void) async throws {
+    /// Does something slow with a simulator of a turn. If the turn ends meanwhile, `finishLeaving` shuts it down afterwards.
+    private func run(_ id: String, _ work: () async throws -> Void) async throws {
         guard starting.insert(id).inserted else { throw HallError("\(name(of: id)) is still starting.") }
         defer { starting.remove(id) }
         changes += 1
@@ -130,7 +135,7 @@ extension Hall {
     /// Shuts it down if it is running, and starts it.
     public func restart(_ name: String, in turn: Turn) async throws {
         let id = try held(name, in: turn)
-        try await run(id, in: turn) {
+        try await run(id) {
             if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
             try await host.start(id)
         }
@@ -140,7 +145,7 @@ extension Hall {
     public func reset(_ name: String, in turn: Turn) async throws {
         guard turn.agent.role == .qa else { throw HallError("Only QA can reset a simulator.") }
         let id = try held(name, in: turn)
-        try await run(id, in: turn) {
+        try await run(id) {
             if simulator(id)?.state != .shutDown { try await host.shutDown(id) }
             // It may have been taken over while it shut down, and its data is a person's business then.
             guard state.turns.contains(where: { $0.id == turn.id && $0.simulators.contains(id) }) else {

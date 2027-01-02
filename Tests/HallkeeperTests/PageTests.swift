@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import HallkeeperCore
 @testable import HallkeeperPhone
@@ -20,6 +21,7 @@ import XCTest
     override func tearDown() async throws {
         web?.close(); scene?.phones.turn(on: false)
         web = nil; scene = nil
+        OnScreen.assertNothing()
     }
 
     private func run(_ script: String) async -> Any? { await web.run(script) }
@@ -49,6 +51,8 @@ import XCTest
     func testAStrangerSeesOnlyHowToPair() async throws {
         try await open(pair: false)
         await settle(1.5)
+        // The watch for windows on the Mac's screen does see this program's windows, and this one can't be seen.
+        XCTAssertEqual(OnScreen.windows().map { $0[kCGWindowAlpha as String] as? Double }, [0])
         let seen = await web.words()
         XCTAssertTrue(seen.contains("Under Phones and iPads, press Pair a Device."))
         for name in ["Example", "Notes", "Start", "Free", "Waiting"] { XCTAssertFalse(seen.contains(name), name) }
