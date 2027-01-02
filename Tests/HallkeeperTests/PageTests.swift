@@ -86,6 +86,36 @@ import XCTest
         }
     }
 
+    func testWithoutXcodeAndWithoutSimulators() async throws {
+        try await open(CGSize(width: 320, height: 500), #"{"simulators": [{"name": "A"}]}"#)
+        scene.host.isXcodeMissing = true
+        await scene.hall.refresh()
+        await sees("Xcode is missing")
+        await sees("Free · Not on this Mac right now")
+        let starts = "[...document.querySelectorAll('#free button')].filter(b => b.checkVisibility()).length"
+        await eventually("no Start") { await run(starts) as? Int == 0 }
+        await assertFits("without Xcode")
+        await web.picture("phone-no-xcode")
+        scene.host.isXcodeMissing = false
+        await scene.hall.refresh()
+        await eventually("Start is back") { await run(starts) as? Int == 1 }
+        let seen = await web.words()
+        XCTAssertFalse(seen.contains("Xcode is missing"))
+        // One that was open when Xcode went says why it can't start.
+        await press("Start A")
+        await sees("Done")
+        await eventually("running") { scene.hall.canControl(scene.id("A")) }
+        scene.host.isXcodeMissing = true
+        await scene.hall.refresh()
+        await sees("It isn’t on this Mac right now"); await sees("Xcode is missing")
+        await eventually("only Done") { await run("[...document.querySelectorAll('#buttons button')].filter(b => b.checkVisibility()).map(b => b.innerText).join()") as? String == "Done" }
+        try await tearDown()
+        try await open(Self.phone, #"{"simulators": []}"#)
+        await sees("There are no simulators on this Mac. Make one in Xcode. Then add it in Hallkeeper’s Settings on your Mac.")
+        await assertFits("without simulators")
+        await web.picture("phone-no-simulators")
+    }
+
     /// The Mac still answers, but no new picture gets through. A tap now would land on something nobody sees.
     func testAnOldPictureTakesNoTaps() async throws {
         try await open()

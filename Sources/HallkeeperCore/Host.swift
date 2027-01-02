@@ -6,6 +6,9 @@ import IOSurface
 public protocol SimulatorHost: AnyObject, Sendable {
     /// Every simulator on this Mac.
     func simulators() async throws -> [Simulator]
+    /// Names the collection that holds every simulator on this Mac. It changes when they were all cleared away and
+    /// Xcode began a new one. Nil while it isn't there.
+    func collection() async -> String?
     /// True only when the simulator is certainly gone, not just missing from one reading.
     func isDeleted(_ id: String) async -> Bool
     func start(_ id: String) async throws
@@ -39,6 +42,14 @@ public enum SimulatorInput: Equatable, Sendable {
     /// `done` gets nil once the simulator took the input, or what went wrong. Moves may get no answer.
     func send(_ input: SimulatorInput, done: @escaping @MainActor (HallError?) -> Void)
     func close()
+}
+
+/// There is no Xcode where this Mac's setting says it is, so there are no simulators either.
+public struct XcodeMissing: LocalizedError {
+    public init() {}
+    public var errorDescription: String? {
+        "Xcode is missing, so simulators can’t be shown or started. Install Xcode and open it once. If you moved it, choose it in Xcode’s Settings, under Locations. Hallkeeper notices by itself."
+    }
 }
 
 /// A problem, in a plain sentence that can be shown as is.

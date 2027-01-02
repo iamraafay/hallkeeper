@@ -155,7 +155,7 @@ struct LiveWindowView: View {
                         Button("Rotate", action: model.rotate)
                         Button("Screenshot", action: model.screenshot)
                     }.disabled(row.isBusy || !model.hasPicture)
-                } else {
+                } else if row.canStart {
                     Button("Start", action: model.start)
                 }
                 Button("Done", action: model.done).disabled(row.isBusy).buttonStyle(.borderedProminent)
