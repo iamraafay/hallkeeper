@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # The release tag is this with a v in front.
-version=0.1.0
+version=0.2.0
 
 name="Hallkeeper" configuration=release id=com.raafay.hallkeeper
 case "${1:-}" in
@@ -19,10 +19,14 @@ commit=$(git rev-parse --short=7 HEAD)
 [ -z "$(git status --porcelain)" ] || commit="$commit+changes"
 
 swift build -c "$configuration" --product Hallkeeper
+swift build -c "$configuration" --product hallkeeper-command
 app="build/$name.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$(swift build -c "$configuration" --show-bin-path)/Hallkeeper" "$app/Contents/MacOS/Hallkeeper"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+built=$(swift build -c "$configuration" --show-bin-path)
+cp "$built/Hallkeeper" "$app/Contents/MacOS/Hallkeeper"
+# The command agents use.
+cp "$built/hallkeeper-command" "$app/Contents/Helpers/hallkeeper"
 cp Resources/Hallkeeper.icns "$app/Contents/Resources/Hallkeeper.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -41,5 +45,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSDesktopFolderUsageDescription</key><string>Screenshots you take are saved to the Desktop.</string>
 </dict></plist>
 PLIST
+codesign --force --sign - "$app/Contents/Helpers/hallkeeper"
 codesign --force --sign - "$app"
 echo "Built $app ($commit)"

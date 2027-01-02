@@ -13,4 +13,8 @@ for hook in "--sample" "--clock" "--pairing-link" "Made-up screen"; do
   grep -qF -e "$hook" "$debug" || { echo "The check is out of date: \"$hook\" isn't in the test build." >&2; exit 1; }
   if grep -qF -e "$hook" "$release"; then echo "\"$hook\" is in the release build." >&2; exit 1; fi
 done
+# The agents' command has one of its own.
+hook=HALLKEEPER_TEST_DATA
+grep -qF -e "$hook" "$(dirname "$debug")/hallkeeper-command" || { echo "The check is out of date: \"$hook\" isn't in the test build." >&2; exit 1; }
+if grep -qF -e "$hook" build/Hallkeeper.app/Contents/Helpers/hallkeeper; then echo "\"$hook\" is in the release build's command." >&2; exit 1; fi
 echo "All good. The release build has no test hooks."

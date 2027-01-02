@@ -4,7 +4,7 @@ import XCTest
 @testable import HallkeeperPhone
 @testable import HallkeeperUI
 
-/// The real panel and live windows, with made-up simulators.
+/// The real panel and live windows, with made-up simulators. Nothing is shown: see `OnScreenTests` for the rest.
 @MainActor final class WindowTests: XCTestCase {
     private var scene: Scene!, bar: MenuBar!
 
@@ -15,48 +15,34 @@ import XCTest
         NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         scene = try await Scene(json)
         bar = MenuBar(hall: scene.hall, phones: scene.phones, screenshotFolder: scene.folder)
-        // Normally it closes when another app comes forward, which can happen at any time during a test.
-        bar.popover.behavior = .applicationDefined
     }
     override func tearDown() async throws {
         guard bar != nil else { return }
         for (window, _) in bar.windows.open.values { window.close() }
-        if bar.panelWindow?.isVisible == true { bar.toggle() }
-        bar.remove()
+        panel?.close(); panel = nil
         await settle(0.3)
         bar = nil; scene = nil
+        OnScreen.assertNothing()
     }
     private func live(_ name: String) -> NSWindow? { bar.windows.open[scene.id(name)]?.window }
     private func model(_ name: String) -> LiveModel? { bar.windows.open[scene.id(name)]?.model }
     private func inputs(_ name: String) -> [SimulatorInput] { scene.host.screens[scene.id(name), default: []].flatMap(\.inputs) }
-    /// The menu bar takes a moment to place a new item, and a panel can't open under one without a place.
-    /// These tests add and remove an item every few seconds, so press again if it wasn't ready.
+    private var panel: NSWindow?
+    /// The real panel, in a window that is never shown instead of under the menu bar.
     private func openPanel() async {
-        await eventually("menu bar place") { (bar.itemFrame?.minY ?? 0) > 100 }
-        for press in 1...5 {
-            bar.toggle()
-            await settle(0.5)
-            if bar.isOpen { break }
-            print("The panel didn't open on press \(press). Item at \(String(describing: bar.itemFrame))")
-        }
-        XCTAssertTrue(bar.isOpen)
-        assertOnScreen(bar.panelWindow, "panel")
-        Reader.turnOn()
+        let window = NSWindow(contentViewController: bar.popover.contentViewController!)
+        window.isReleasedWhenClosed = false
+        bar.panel.size = PanelModel.fullSize
+        window.setContentSize(bar.panel.size)
+        bar.panel.opened()
+        panel = window
         await settle(0.7)
-    }
-
-    /// All of it, and not under the menu bar. A panel's own frame has a see-through edge, so measure what is in it.
-    private func assertOnScreen(_ window: NSWindow?, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        guard let window, let screen = window.screen ?? NSScreen.main else { return XCTFail("No \(what)", file: file, line: line) }
-        let seen = window.contentView.map { window.convertToScreen($0.convert($0.bounds, to: nil)) } ?? window.frame
-        let part = window === bar.panelWindow ? seen : window.frame
-        XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(part), "\(what) is at \(part), but the screen is \(screen.visibleFrame)", file: file, line: line)
     }
 
     func testWithoutXcodeAndWithoutSimulators() async throws {
         try await open(#"{"simulators": [{"name": "A"}, {"name": "B", "listed": false}]}"#)
         await openPanel()
-        func words(_ section: PanelSection) async -> [String] { bar.panel.section = section; await settle(0.5); return Reader.words(in: bar.panelWindow) }
+        func words(_ section: PanelSection) async -> [String] { bar.panel.section = section; await settle(0.5); return Reader.words(in: panel) }
         func has(_ part: String, _ words: [String]) -> Bool { words.contains { $0.contains(part) } }
         scene.host.isXcodeMissing = true
         await scene.hall.refresh()
@@ -80,33 +66,6 @@ import XCTest
         XCTAssertTrue(has("There are no simulators on this Mac. Make one in Xcode.", seen), "\(seen)")
     }
 
-    /// Opens the panel under keys at both ends and the middle of every display's menu bar.
-    func testThePanelStaysOnScreen() async throws {
-        try await open()
-        for screen in NSScreen.screens {
-            for x in [screen.frame.minX, screen.frame.midX, screen.frame.maxX - 40] {
-                let key = NSWindow(contentRect: CGRect(x: x, y: screen.visibleFrame.maxY, width: 40, height: 24), styleMask: .borderless, backing: .buffered, defer: false)
-                key.isReleasedWhenClosed = false
-                key.level = .statusBar
-                key.contentView = NSView()
-                key.orderFrontRegardless()
-                bar.open(under: key.contentView!)
-                await settle(0.5)
-                for section in PanelSection.allCases {
-                    bar.panel.section = section
-                    await settle(0.2)
-                    assertOnScreen(bar.panelWindow, "\(section) under a key at \(x)")
-                }
-                let panel = try XCTUnwrap(bar.panelWindow).frame
-                XCTAssertEqual(panel.height, 566, accuracy: 30, "the whole panel, with its arrow")
-                XCTAssertTrue(panel.minX <= x + 40 && panel.maxX >= x, "it is under its key")
-                bar.popover.close()
-                key.close()
-                await settle(0.3)
-            }
-        }
-    }
-
     func testSizesOnASmallScreen() async throws {
         XCTAssertEqual(MenuBar.size(in: CGSize(width: 1440, height: 870)), PanelModel.fullSize)
         XCTAssertEqual(MenuBar.size(in: CGSize(width: 800, height: 500)).height, 470)
@@ -116,48 +75,22 @@ import XCTest
         XCTAssertEqual(LiveWindows.inside(space, CGRect(x: -900, y: 50, width: 300, height: 700)).y, -50, "too tall: the top still shows")
     }
 
-    /// Turning makes the window wider, and the question opens on it. Try both in each corner.
-    func testLiveWindowsStayOnScreen() async throws {
-        try await open(#"{"simulators": [{"name": "A", "state": "running", "yours": true}, {"name": "D", "state": "running"}], "turns": [{"role": "qa", "project": "Example", "simulators": ["D"]}]}"#)
-        let space = try XCTUnwrap(NSScreen.main).visibleFrame
-        for name in ["A", "D"] {
-            bar.windows.show(scene.id(name))
-            await eventually("picture") { model(name)?.hasPicture == true }
-            assertOnScreen(live(name), name)
-        }
-        let window = try XCTUnwrap(live("A")), asked = try XCTUnwrap(live("D"))
-        for (x, y) in [(space.minX, space.minY), (space.maxX, space.minY), (space.minX, space.maxY), (space.maxX, space.maxY)] {
-            for w in [window, asked] { w.setFrameOrigin(LiveWindows.inside(space, CGRect(origin: CGPoint(x: x, y: y), size: w.frame.size))) }
-            for _ in 1...2 {
-                model("A")?.rotate()
-                await settle(0.3)
-                assertOnScreen(window, "turned at \(x), \(y)")
-            }
-            model("D")?.ask()
-            await settle(0.7)
-            assertOnScreen(asked.attachedSheet, "question at \(x), \(y)")
-            model("D")?.question = nil
-            await settle(0.5)
-        }
-    }
-
     func testThePanel() async throws {
         for dark in [false, true] {
             if dark { try await tearDown() }
             try await open(dark: dark)
-            XCTAssertEqual(bar.title, " 3")
             await openPanel()
-            let words = Reader.words(in: bar.panelWindow)
+            let words = Reader.words(in: panel)
             for name in ["Start A", "Start B", "View C", "Watch D", "Watch E", "Watch F", "Watch X"] {
-                XCTAssertNotNil(Reader.button(name, in: bar.panelWindow), "\(name) in \(words)")
+                XCTAssertNotNil(Reader.button(name, in: panel), "\(name) in \(words)")
             }
-            XCTAssertNil(Reader.button("Start Y", in: bar.panelWindow))
+            XCTAssertNil(Reader.button("Start Y", in: panel))
             for part in ["Waiting", "Building", "Outside the line", "Free, kept for CI · Example", "Needs no simulator"] {
                 XCTAssertTrue(words.contains { $0.contains(part) }, "\(part) in \(words)")
             }
-            XCTAssertNil(Reader.button("Move QA, Notes to the front", in: bar.panelWindow), "it is first already")
-            XCTAssertNotNil(Reader.button("Move Builder, Notes to the front", in: bar.panelWindow))
-            picture(bar.panelWindow, dark ? "panel-now-dark" : "panel-now-light")
+            XCTAssertNil(Reader.button("Move QA, Notes to the front", in: panel), "it is first already")
+            XCTAssertNotNil(Reader.button("Move Builder, Notes to the front", in: panel))
+            picture(panel, dark ? "panel-now-dark" : "panel-now-light")
         }
     }
 
@@ -173,7 +106,7 @@ import XCTest
     func testStartOpensTheWindowAndDoneClosesIt() async throws {
         try await open()
         await openPanel()
-        await press("Start A", in: bar.panelWindow)
+        await press("Start A", in: panel)
         await eventually("picture") { model("A")?.hasPicture == true }
         XCTAssertEqual(scene.status("A"), .yours)
         XCTAssertEqual(scene.hall.sentence(for: scene.id("A")), "This one is yours. It shuts down after 15 minutes without input.")
@@ -196,6 +129,18 @@ import XCTest
         await press("Done", in: live("A"))
         await eventually("closed") { live("A") == nil }
         XCTAssertEqual(scene.status("A"), .free)
+    }
+
+    /// macOS shows a window by itself to ask a question on it, also one that was never opened.
+    func testAQuestionShowsNothingEither() async throws {
+        try await open()
+        bar.windows.show(scene.id("D"))
+        await eventually("picture") { model("D")?.hasPicture == true }
+        model("D")?.ask()
+        await settle(0.7)
+        XCTAssertNotNil(model("D")?.question); XCTAssertEqual(live("D")?.isVisible, false)
+        model("D")?.confirm(try XCTUnwrap(model("D")?.question))
+        await eventually("yours") { scene.status("D") == .yours }
     }
 
     func testMouseAndKeysReachYours() async throws {
@@ -254,45 +199,18 @@ import XCTest
         picture(live("D"), "window-watching-light")
     }
 
+    /// `OnScreenTests` presses the question's own buttons.
     func testTakeControlAsksFirst() async throws {
         try await open()
         bar.windows.show(scene.id("D"))
         await eventually("picture") { model("D")?.hasPicture == true }
-        await press("Take Control", in: live("D"))
-        await settle(0.6)
+        XCTAssertEqual(Reader.button("Take Control", in: live("D"))?.isEnabled, true)
+        let question = try XCTUnwrap(scene.hall.takeOverQuestion(for: scene.id("D")))
+        XCTAssertTrue(question.message.contains("QA, Example, 012, is using it") && question.message.contains("E, which will be shut down"), question.message)
         XCTAssertEqual(scene.hall.state.turns.count, 3, "nothing happens before the answer")
-        let sheet = try XCTUnwrap(live("D")?.attachedSheet)
-        let words = Reader.words(in: sheet)
-        XCTAssertTrue(words.contains { $0.contains("QA, Example, 012, is using it") && $0.contains("E, which will be shut down") }, "\(words)")
-        picture(live("D"), "window-question-light")
-        await press("Take Control", in: sheet)
+        model("D")?.confirm(question)
         await eventually("yours") { scene.status("D") == .yours }
         try await eventually("E is off") { try await scene.state("E") == .shutDown }
-    }
-
-    /// The Mac's question is open, and then Raafay answers it on the phone.
-    func testAQuestionAnsweredOnThePhone() async throws {
-        for takes in [true, false] {
-            try await open()
-            bar.windows.show(scene.id("D"))
-            await eventually("picture") { model("D")?.hasPicture == true }
-            await press("Take Control", in: live("D"))
-            await settle(0.6)
-            XCTAssertNotNil(live("D")?.attachedSheet)
-            let question = try XCTUnwrap(scene.hall.takeOverQuestion(for: scene.id("D")))
-            if takes { try scene.hall.confirm(question) } else { scene.hall.load(list: scene.hall.state.list, turns: [], waiting: [], holds: [:], events: nil) }
-            await settle(1)
-            XCTAssertNil(live("D")?.attachedSheet)
-            let words = Reader.words(in: live("D")).joined(separator: " | ")
-            XCTAssertEqual(words.contains("nothing was changed"), !takes, words)
-            XCTAssertEqual(words.contains("This one is yours."), takes, words)
-            if takes {
-                // Answering it on the Mac as well changes nothing, and isn't a problem.
-                try scene.hall.confirm(question)
-                XCTAssertEqual(scene.status("D"), .yours)
-            }
-            try await tearDown()
-        }
     }
 
     func testClosingTheWindowKeepsItYours() async throws {
@@ -310,28 +228,28 @@ import XCTest
         await openPanel()
         bar.panel.section = .settings
         await settle(0.5)
-        picture(bar.panelWindow, "panel-settings-light")
-        XCTAssertEqual(Reader.button("Remove D", in: bar.panelWindow)?.isEnabled, false)
-        XCTAssertTrue(Reader.words(in: bar.panelWindow).contains { $0.contains("Can’t be changed now: QA, Example is using it.") })
-        XCTAssertNotNil(Reader.button("Who A is for: any agent", in: bar.panelWindow))
-        await press("Add Y, iOS 26.4", in: bar.panelWindow)
+        picture(panel, "panel-settings-light")
+        XCTAssertEqual(Reader.button("Remove D", in: panel)?.isEnabled, false)
+        XCTAssertTrue(Reader.words(in: panel).contains { $0.contains("Can’t be changed now: QA, Example is using it.") })
+        XCTAssertNotNil(Reader.button("Who A is for: any agent", in: panel))
+        await press("Add Y, iOS 26.4", in: panel)
         XCTAssertEqual(scene.status("Y"), .free)
-        await press("Remove Y", in: bar.panelWindow)
+        await press("Remove Y", in: panel)
         XCTAssertNil(scene.hall.listed(scene.id("Y")))
         bar.panel.section = .history
         await settle(0.5)
-        let sentences = Reader.words(in: bar.panelWindow).filter { $0.contains("the list.") }
-        XCTAssertEqual(sentences.count, 2, "\(Reader.words(in: bar.panelWindow))")
+        let sentences = Reader.words(in: panel).filter { $0.contains("the list.") }
+        XCTAssertEqual(sentences.count, 2, "\(Reader.words(in: panel))")
         XCTAssertTrue(sentences.first?.contains("You removed Y") == true, "newest first")
-        picture(bar.panelWindow, "panel-history-light")
+        picture(panel, "panel-history-light")
     }
 
     func testMovingToTheFront() async throws {
         try await open()
         await openPanel()
-        await press("Move Builder, Notes to the front", in: bar.panelWindow)
+        await press("Move Builder, Notes to the front", in: panel)
         XCTAssertEqual(scene.hall.state.waiting.map(\.agent.role), [.builder, .qa])
-        await press("Move QA, Notes to the front", in: bar.panelWindow)
+        await press("Move QA, Notes to the front", in: panel)
         XCTAssertEqual(scene.hall.state.waiting.map(\.agent.role), [.qa, .builder], "the latest move goes first")
         XCTAssertEqual(scene.hall.record.suffix(2).map(\.text), ["You moved Builder, Notes to the front of the line.", "You moved QA, Notes to the front of the line."])
         XCTAssertEqual(try scene.reopen().state.waiting.map(\.agent.role), [.qa, .builder])
@@ -342,21 +260,21 @@ import XCTest
         await openPanel()
         bar.panel.section = .settings
         await settle(0.5)
-        func words() -> String { Reader.words(in: bar.panelWindow).joined(separator: " | ") }
-        XCTAssertNil(Reader.button("Pair a Device", in: bar.panelWindow), "off until Raafay turns it on")
+        func words() -> String { Reader.words(in: panel).joined(separator: " | ") }
+        XCTAssertNil(Reader.button("Pair a Device", in: panel), "off until Raafay turns it on")
         for (now, says) in [(Tailscale.missing, "Tailscale isn’t installed on this Mac."), (.off, "Tailscale is off, so the phone page isn’t there.")] {
             scene.tailscale = now
             for isOn in [false, true] {
                 scene.phones.turn(on: isOn)
                 await settle()
                 XCTAssertTrue(words().contains(says), words())
-                XCTAssertNil(Reader.button("Pair a Device", in: bar.panelWindow))
+                XCTAssertNil(Reader.button("Pair a Device", in: panel))
             }
         }
         scene.tailscale = .on(address: "127.0.0.1", interface: "lo0")
         scene.phones.refresh()
         await settle()
-        await press("Pair a Device", in: bar.panelWindow)
+        await press("Pair a Device", in: panel)
         XCTAssertTrue(words().contains("Code to scan") && words().contains("It works once, until"), words())
         // All of the code is in sight without scrolling, with a long list and on a small screen too, and it is the real one.
         let full = bar.panel.size
@@ -364,12 +282,12 @@ import XCTest
         for (size, name) in [(full, "long"), (MenuBar.size(in: CGSize(width: 800, height: 430)), "small")] {
             bar.panel.size = size
             await settle(0.5)
-            if let image = capture(bar.panelWindow) {
+            if let image = capture(panel) {
                 let found = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)?.features(in: CIImage(cgImage: image)).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
                 XCTAssertEqual(found, [try XCTUnwrap(scene.phones.code).link], name)
             }
-            picture(bar.panelWindow, "panel-code-\(name)")
-            XCTAssertNotNil(Reader.button("Cancel the code", in: bar.panelWindow))
+            picture(panel, "panel-code-\(name)")
+            XCTAssertNotNil(Reader.button("Cancel the code", in: panel))
         }
         bar.panel.size = full
         let code = try XCTUnwrap(scene.phones.code).link.components(separatedBy: "#").last!
@@ -377,14 +295,14 @@ import XCTest
         await settle()
         XCTAssertFalse(words().contains("Code to scan"), "used")
         scrollDown(); await settle(0.5)
-        picture(bar.panelWindow, "panel-phones-light")
-        await press("Remove iPhone", in: bar.panelWindow)
+        picture(panel, "panel-phones-light")
+        await press("Remove iPhone", in: panel)
         XCTAssertEqual(scene.phones.devices, [])
         scene.phones.turn(on: false)
     }
     private func scrollDown() {
         func below(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(below) }
-        guard let content = bar.panelWindow?.contentView, let scroll = below(content).compactMap({ $0 as? NSScrollView }).first, let all = scroll.documentView else { return }
+        guard let content = panel?.contentView, let scroll = below(content).compactMap({ $0 as? NSScrollView }).first, let all = scroll.documentView else { return }
         all.scroll(CGPoint(x: 0, y: all.isFlipped ? all.bounds.height : 0))
     }
 }

@@ -20,9 +20,14 @@ let package = Package(
         .target(name: "HallkeeperSimulators", dependencies: ["HallkeeperCore", "XcodeBridge"], swiftSettings: settings),
         // The page for iPhone and iPad: the web server, pairing, and who may ask for what.
         .target(name: "HallkeeperPhone", dependencies: ["HallkeeperCore"], resources: [.embedInCode("Page")], swiftSettings: settings),
+        // The command agents use, and what it and the app say to each other. Small, because it runs before every command of an agent.
+        .target(name: "HallkeeperCommand", swiftSettings: settings),
+        .executableTarget(name: "hallkeeper-command", dependencies: ["HallkeeperCommand"], swiftSettings: settings),
+        // The app's side of the command: who is asking, and the answers in words.
+        .target(name: "HallkeeperAgents", dependencies: ["HallkeeperCore", "HallkeeperCommand"], swiftSettings: settings),
         // The menu bar panel and the live windows.
         .target(name: "HallkeeperUI", dependencies: ["HallkeeperCore", "HallkeeperPhone", "XcodeBridge"], swiftSettings: settings),
-        .executableTarget(name: "Hallkeeper", dependencies: ["HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
-        .testTarget(name: "HallkeeperTests", dependencies: ["HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
+        .executableTarget(name: "Hallkeeper", dependencies: ["HallkeeperAgents", "HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
+        .testTarget(name: "HallkeeperTests", dependencies: ["HallkeeperAgents", "HallkeeperCommand", "HallkeeperCore", "HallkeeperPhone", "HallkeeperSimulators", "HallkeeperUI"], swiftSettings: settings),
     ]
 )

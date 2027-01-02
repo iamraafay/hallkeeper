@@ -14,7 +14,7 @@ import XCTest
         let minutes = Double(environment["HALLKEEPER_MINUTES"] ?? "") ?? 1
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), storage: Storage(folder: folder))
+        let hall = try Hall(host: XcodeHost(only: [id]), clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder))
         await hall.refresh()
         guard hall.simulator(id)?.state == .shutDown else { return XCTFail("It must be on this Mac and shut down. It may be someone else's.") }
         try hall.add(id)

@@ -141,7 +141,7 @@ function draw() {
 
   const row = rows.find(row => row.id === chosen)
   if (chosen && !row) { chosen = null; listNote = 'That simulator is no longer running.' }
-  const isWide = matchMedia('(min-width: 740px) and (min-height: 481px)').matches
+  const isWide = matchMedia('(min-width: 740px) and (min-height: 481px)').matches && !document.body.classList.contains('short')
   $('app').classList.toggle('beside', !!row && isWide)
   $('one').hidden = !row; $('list').hidden = !!row && !isWide
   if (row) drawOne(row)
@@ -310,11 +310,16 @@ async function watch() {
   }
 }
 
+let wasShort = false
 /** As large as fits. Also keeps everything above the phone's keyboard. */
 function place() {
   const room = visualViewport
   document.documentElement.style.setProperty('--room', `${room.height}px`)
-  if (document.body.classList.contains('typing') && (scrollY || room.offsetTop)) scrollTo(0, 0)
+  const isTyping = document.body.classList.contains('typing')
+  if (isTyping && (scrollY || room.offsetTop)) scrollTo(0, 0)
+  // On its side, the keyboard leaves a low strip. The picture gets all of its height, with only the field beside it.
+  const isShort = isTyping && room.height < 520 && innerWidth > room.height
+  if (document.body.classList.toggle('short', isShort) !== wasShort) { wasShort = isShort; draw() }
   const box = $('screen'), stage = $('stage')
   if (!picture || !box.width) return
   const scale = Math.min(stage.clientWidth / box.width, stage.clientHeight / box.height)

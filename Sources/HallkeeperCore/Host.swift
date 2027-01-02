@@ -1,8 +1,8 @@
 import Foundation
 import IOSurface
 
-/// What the app can do with the Mac's simulators. There is deliberately no way to create,
-/// erase or delete one, and real devices never appear here.
+/// What the app can do with the Mac's simulators. There is deliberately no way to create
+/// or delete one, and real devices never appear here.
 public protocol SimulatorHost: AnyObject, Sendable {
     /// Every simulator on this Mac.
     func simulators() async throws -> [Simulator]
@@ -13,6 +13,8 @@ public protocol SimulatorHost: AnyObject, Sendable {
     func isDeleted(_ id: String) async -> Bool
     func start(_ id: String) async throws
     func shutDown(_ id: String) async throws
+    /// Removes every app and all data. Only for one that is shut down, and only when QA asks for it.
+    func erase(_ id: String) async throws
     /// A connection to a running simulator's screen.
     @MainActor func connect(to id: String) async throws -> ScreenConnection
 }

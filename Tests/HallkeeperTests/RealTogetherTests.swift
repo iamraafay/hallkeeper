@@ -25,11 +25,12 @@ import XCTest
     func testRealRotate() async throws {
         let id = try setting("HALLKEEPER_SIMULATOR")
         NSApplication.shared.setActivationPolicy(.accessory)
-        staysBehind = true
+        staysBehind = true; OnScreen.forbid()
+        defer { OnScreen.assertNothing() }
         Reader.turnOn()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let host = XcodeHost(only: [id]), hall = try Hall(host: host, clock: MacClock(), storage: Storage(folder: folder))
+        let host = XcodeHost(only: [id]), hall = try Hall(host: host, clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder))
         await hall.refresh()
         guard hall.simulator(id)?.state == .shutDown else { return XCTFail("It must be on this Mac and shut down. It may be someone else's.") }
         try hall.add(id)
@@ -126,11 +127,12 @@ import XCTest
     func testTwoRealPhones() async throws {
         let ids = [try setting("HALLKEEPER_SIMULATOR"), try setting("HALLKEEPER_SECOND")]
         NSApplication.shared.setActivationPolicy(.accessory)
-        staysBehind = true
+        staysBehind = true; OnScreen.forbid()
+        defer { OnScreen.assertNothing() }
         Reader.turnOn()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hallkeeper-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let host = XcodeHost(only: Set(ids)), real = try Hall(host: host, clock: MacClock(), storage: Storage(folder: folder))
+        let host = XcodeHost(only: Set(ids)), real = try Hall(host: host, clock: MacClock(), processes: MacProcesses(), storage: Storage(folder: folder))
         await real.refresh()
         guard ids.allSatisfy({ real.simulator($0)?.state == .shutDown }) else { return XCTFail("They must be on this Mac and shut down. They may be someone else's.") }
         let scene = try await Scene()

@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import HallkeeperCore
 @testable import HallkeeperPhone
@@ -20,6 +21,7 @@ import XCTest
     override func tearDown() async throws {
         web?.close(); scene?.phones.turn(on: false)
         web = nil; scene = nil
+        OnScreen.assertNothing()
     }
 
     private func run(_ script: String) async -> Any? { await web.run(script) }
@@ -49,6 +51,8 @@ import XCTest
     func testAStrangerSeesOnlyHowToPair() async throws {
         try await open(pair: false)
         await settle(1.5)
+        // The watch for windows on the Mac's screen does see this program's windows, and this one can't be seen.
+        XCTAssertEqual(OnScreen.windows().map { $0[kCGWindowAlpha as String] as? Double }, [0])
         let seen = await web.words()
         XCTAssertTrue(seen.contains("Under Phones and iPads, press Pair a Device."))
         for name in ["Example", "Notes", "Start", "Free", "Waiting"] { XCTAssertFalse(seen.contains(name), name) }
@@ -234,6 +238,39 @@ import XCTest
             await press("Keyboard"); await settle(0.3)
             await assertFits("typing on its side, \(name)")
             try await tearDown()
+        }
+    }
+
+    /// The keyboard covers the page without changing its size. It leaves about this much of it, above Safari's own bars.
+    func testTypingOnItsSide() async throws {
+        let name = "A very long name for a simulator that takes three whole lines"
+        for (size, left, kind) in [(CGSize(width: 874, height: 292), 130.0, "phone"), (CGSize(width: 667, height: 270), 110, "small"), (CGSize(width: 1180, height: 750), 370, "tablet")] {
+            for turned in [false, true] {
+                try await open(size, #"{"simulators": [{"name": "\#(name)", "state": "running", "yours": true}]}"#)
+                await press(name)
+                await eventually("picture") { (await run("!!picture")) as? Bool == true }
+                if turned { await press("Rotate"); await settle(1) }
+                func high() async -> Double { await run("document.getElementById('screen').getBoundingClientRect().height") as? Double ?? 0 }
+                let before = await high()
+                await press("Keyboard")
+                await run("Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => \(left) }); visualViewport.dispatchEvent(new Event('resize'))")
+                await settle(0.4)
+                await assertFits("typing on its side, \(kind)")
+                for id in ["type", "stop-typing"] {
+                    let bottom = await run("document.getElementById('\(id)').getBoundingClientRect().bottom") as? Double ?? 9999
+                    XCTAssertLessThan(bottom, left - 20, "\(id) is clear of Safari's bar, \(kind)")
+                }
+                // Nothing beside it could make the picture larger: it fills the height, or all the width there is.
+                let share = await run("(() => { const b = document.getElementById('screen').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return Math.max(b.height / (\(left) - 20), b.width / (innerWidth - 32 - 310 - 16)) })()") as? Double ?? 0
+                XCTAssertGreaterThan(share, 0.97, "\(kind), \(turned)")
+                await web.picture("typing-side-\(kind)\(turned ? "-turned" : "")")
+                await run("delete visualViewport.height; visualViewport.dispatchEvent(new Event('resize'))")
+                await press("Close"); await settle(0.4)
+                let after = await high()
+                XCTAssertEqual(after, before, accuracy: 1, "as it was")
+                await assertFits("after typing, \(kind)")
+                try await tearDown()
+            }
         }
     }
 

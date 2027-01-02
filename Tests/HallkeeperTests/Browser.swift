@@ -1,7 +1,8 @@
 import WebKit
 import XCTest
 
-/// This Mac's own WebKit, which is Safari's, in a window nobody sees.
+/// This Mac's own WebKit, which is Safari's. WebKit only works in an open window, so this one is fully see-through,
+/// lies under everything and takes no clicks.
 @MainActor final class Browser {
     let view: WKWebView
     private let window: NSWindow
@@ -24,7 +25,8 @@ import XCTest
         if view.responds(to: NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")) { view.setValue(false, forKey: "windowOcclusionDetectionEnabled") }
         NSApplication.shared.setActivationPolicy(.accessory)
         window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 20, y: 60), size: size), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false; window.ignoresMouseEvents = true; window.alphaValue = 0.02; window.level = .floating
+        window.isReleasedWhenClosed = false; window.ignoresMouseEvents = true; window.alphaValue = 0
+        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopWindow)) - 1); window.collectionBehavior = [.transient, .ignoresCycle]
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = view
         window.orderFrontRegardless()

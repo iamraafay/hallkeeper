@@ -139,7 +139,7 @@ struct LiveWindowView: View {
             buttons(row)
         }
         .padding(16)
-        .alert(model.question?.title ?? "", isPresented: Binding { model.question != nil } set: { if !$0 { model.question = nil } }, presenting: model.question) { question in
+        .alert(model.question?.title ?? "", isPresented: Binding { model.question != nil && !staysHidden } set: { if !$0 { model.question = nil } }, presenting: model.question) { question in
             Button("Take Control", role: .destructive) { model.confirm(question) }
             Button("Cancel", role: .cancel) {}
         } message: { Text($0.message) }
@@ -178,7 +178,7 @@ struct LiveWindowView: View {
     public func show(_ id: String, start: Bool = false) {
         defer { if start { open[id]?.model.start() } }
         if let window = open[id]?.window {
-            comeForward(); window.makeKeyAndOrderFront(nil); return
+            return Self.present(window)
         }
         let model = LiveModel(id: id, hall: hall, screenshotFolder: screenshotFolder)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 380, height: 800),
@@ -201,6 +201,10 @@ struct LiveWindowView: View {
             window.setFrameOrigin(Self.inside(space, window.frame.offsetBy(dx: CGFloat(open.count - 1) * 40, dy: 0)))
         }
         model.follow()
+        Self.present(window)
+    }
+    private static func present(_ window: NSWindow) {
+        if staysHidden { return }
         comeForward()
         window.makeKeyAndOrderFront(nil)
     }

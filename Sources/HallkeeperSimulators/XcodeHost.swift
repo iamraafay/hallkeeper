@@ -58,6 +58,8 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
     public func start(_ id: String) async throws { try await simctl("boot", id, wanted: 3) }
     public func shutDown(_ id: String) async throws { try await simctl("shutdown", id, wanted: 1) }
 
+    public func erase(_ id: String) async throws { try await simctl("erase", id, wanted: 1) }
+
     private func simctl(_ action: String, _ id: String, wanted: UInt64) async throws {
         try await run { [self] in
             let device = try device(id), developerDir = try place.developerDir()
@@ -71,7 +73,7 @@ public final class XcodeHost: SimulatorHost, @unchecked Sendable {
             let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
             // Shutting down one that is already off is fine. Starting one that someone else just started isn't.
-            if process.terminationStatus != 0 && !(wanted == 1 && device.state() == 1) {
+            if process.terminationStatus != 0 && !(action == "shutdown" && device.state() == 1) {
                 throw HallError(text.split(separator: "\n").last.map(String.init) ?? "Xcode refused.")
             }
             let giveUp = Date().addingTimeInterval(60)

@@ -258,6 +258,19 @@ struct SettingsView: View {
                 }
             }
             Divider()
+            Heading("Time for an agent’s turn")
+            ForEach([Role.ci, .builder, .qa, .product], id: \.self) { role in
+                let minutes = hall.minutes(for: role)
+                HStack {
+                    Text(role.title).frame(maxWidth: .infinity, alignment: .leading)
+                    Stepper {
+                        Text("\(minutes) minutes").monospacedDigit()
+                    } onIncrement: { hall.setMinutes(minutes + 5, for: role) } onDecrement: { hall.setMinutes(minutes - 5, for: role) }
+                    .accessibilityLabel("\(role.title), \(minutes) minutes")
+                }
+            }
+            Text("A change also counts for turns that are running.").font(.caption).foregroundStyle(.secondary)
+            Divider()
             PhonesView(phones: phones, clock: hall.clock)
             Divider()
             HStack {
