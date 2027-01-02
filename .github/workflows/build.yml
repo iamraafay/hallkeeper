@@ -18,8 +18,6 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       # Nobody is looking at this Mac's screen.
       HALLKEEPER_ON_SCREEN: 1
-      # Nor are its crash setting and simulators anybody's.
-      HALLKEEPER_REAL_CRASHES: 1
     steps:
       - uses: actions/checkout@v4
       - name: Run every test and build the app
@@ -31,3 +29,18 @@ jobs:
           name: Hallkeeper
           path: Hallkeeper.zip
           if-no-files-found: error
+
+  crashes:
+    # Slow, because macOS takes minutes to write the first reports of a simulator.
+    name: Real crashes
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      # Nobody's crash setting, simulators or screen.
+      HALLKEEPER_REAL_CRASHES: 1
+      HALLKEEPER_ON_SCREEN: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crash small apps and try macOS's real setting
+        run: swift test --filter RealCrashTests

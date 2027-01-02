@@ -175,7 +175,7 @@ import XCTest
             for number in 1...3 {
                 // It may be gone before simctl sees it start.
                 try await run("/bin/sh", ["-c", "xcrun simctl launch \(device.udid) com.example.example; true"])
-                await eventually("report \(number)", seconds: 180) { scene.clock.now = Date(); await hall.lookForCrashes(in: .mac); return hall.recentCrashes.first { $0.text.hasPrefix("Example crashed") }?.times == number }
+                await eventually("report \(number)", seconds: 400) { scene.clock.now = Date(); await hall.lookForCrashes(in: .mac); return hall.recentCrashes.first { $0.text.hasPrefix("Example crashed") }?.times == number }
             }
             let message = hall.messages(for: session, [agent]).map(\.text).joined(separator: "\n")
             print(message.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
@@ -192,7 +192,7 @@ import XCTest
 
     /// Waits for the next report that `isIt` accepts, and reads it.
     private func nextCrash(_ what: String, _ known: Set<String>, _ isIt: (CrashReport) -> Bool) async -> (crash: CrashReport, names: [String])? {
-        for _ in 0..<180 {
+        for _ in 0..<400 {
             for name in Set((try? FileManager.default.contentsOfDirectory(atPath: reportsPath)) ?? []).subtracting(known) where name.hasSuffix(".ips") {
                 let file = URL(fileURLWithPath: reportsPath).appendingPathComponent(name)
                 guard case .crash(let crash) = ReportReader.read(file, isLast: false), isIt(crash), let data = try? Data(contentsOf: file) else { continue }
@@ -252,9 +252,9 @@ import XCTest
             try start.write(to: place.appendingPathComponent("Code/Start.swift"), atomically: true, encoding: .utf8)
             try crashes.write(to: place.appendingPathComponent("Code/Crasher.swift"), atomically: true, encoding: .utf8)
             try Self.project(name).write(to: project.appendingPathComponent("project.pbxproj"), atomically: true, encoding: .utf8)
-            try await run("/usr/bin/xcrun", ["xcodebuild", "-quiet", "-project", project.path, "-target", name, "-configuration", "Debug", "-sdk", "iphonesimulator", "ARCHS=arm64", "SYMROOT=\(place.path)/built", "OBJROOT=\(place.path)/parts", "build"])
+            try await run("/usr/bin/xcrun", ["xcodebuild", "-quiet", "-project", project.path, "-target", name, "-configuration", "Debug", "-sdk", "iphonesimulator", "ARCHS=arm64", "ENABLE_XOJIT_PREVIEWS=YES", "ENABLE_DEBUG_DYLIB=YES", "SYMROOT=\(place.path)/built", "OBJROOT=\(place.path)/parts", "build"])
             let app = place.appendingPathComponent("built/Debug-iphonesimulator/\(name).app")
-            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("\(name).debug.dylib").path), "not the kind of build this is about")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: app.appendingPathComponent("\(name).debug.dylib").path), "not the kind of build this is about: \(try FileManager.default.contentsOfDirectory(atPath: app.path))")
             try await run("/usr/bin/xcrun", ["simctl", "install", device, app.path])
             var places: [String: String] = [:]
             for way in ["timer", "notification", "own"] {
@@ -303,7 +303,7 @@ import XCTest
           A8 = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = \(name).app; sourceTree = BUILT_PRODUCTS_DIR; };
           A9 = { isa = XCConfigurationList; buildConfigurations = (B2); defaultConfigurationName = Debug; };
           B1 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-          B2 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.example.\(name.lowercased()); GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_IDENTITY = "-"; CODE_SIGNING_REQUIRED = NO; ENABLE_DEBUG_DYLIB = YES; ENABLE_XOJIT_PREVIEWS = YES; }; };
+          B2 = { isa = XCBuildConfiguration; name = Debug; buildSettings = { PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.example.\(name.lowercased()); GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; CODE_SIGN_IDENTITY = "-"; CODE_SIGNING_REQUIRED = NO; ENABLE_PREVIEWS = YES; GCC_OPTIMIZATION_LEVEL = 0; }; };
         }; }
         """
     }
